@@ -18,6 +18,7 @@ One entry per decision: the context, the options considered, the choice and why.
 | [D12](#d12-build-loop-and-attribution) | Build loop and attribution | Small reviewed tasks, one commit each; commits solely Chirag's | 2026-12-12 |
 | [D13](#d13-device-checks) | Device checks | iPhone 16 Pro simulator + Chrome; no Android emulator | 2026-12-12 |
 | [D14](#d14-review-wont-fix-log) | Review won't-fix log | One line per skipped finding | 2026-12-12 |
+| [D15](#d15-real-world-robustness) | Real-world robustness | Persist the betting table; revision guard for web tabs | 2026-12-12 |
 
 ---
 
@@ -136,3 +137,10 @@ One line per finding we chose not to fix.
 
 - **S1, empty engine barrel** (major): the API is built in E1 to E9; the scaffold is meant to be empty.
 - **S1, `DEVELOPMENT_TEAM` pinned in `project.pbxproj`** (minor): Chirag is the only developer and needs his team for device builds. Simulator and web builds don't use it. Contributors change it locally in Xcode.
+
+## D15. Real-world robustness
+
+**Context.** Chirag asked for every real-life scenario to be covered so the game feels effortless. The plan only saved state at lock and settle, so chips placed but not spun were lost if the OS killed the app. Two web tabs could also overwrite each other's balance.
+**Options.** (a) Save only at lock and settle. (b) Also save the betting table on every change (debounced 300 ms). Store a revision number with every save, and refuse to lock if the stored revision moved on.
+**Choice.** **(b)**.
+**Why.** Losing a carefully placed layout to a phone call is the kind of "lost state" complaint Offsuit's players already make. The save is the same one-key atomic write, so it adds no risk. No chips are debited before lock, so a restored table can never cost or create chips. The revision check is a few lines and closes the only way a balance could be overwritten. The full list of scenarios is in PLAN.md, "Real-world edge cases".

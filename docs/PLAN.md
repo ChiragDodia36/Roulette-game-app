@@ -7,7 +7,7 @@ The build order, split into small tasks of 1 to 3 files each. Each task names wh
 - **E1t, A2t…** = the tests for that task, written from SPEC independently of the code.
 - **Every task's definition of done:** `dart format .` clean, `dart analyze` with zero warnings, tests green, review against SPEC and the edge cases with every finding triaged, one commit (author: Chirag only), ticked here, pushed.
 
-**Contents:** [Phase 0: Setup](#phase-0-setup) · [Phase 1: Engine](#phase-1-engine) · [Checkpoint 2](#checkpoint-2) · [Phase 2: App](#phase-2-app) · [Checkpoint 3](#checkpoint-3) · [Phase 3: Wheel, fairness, polish](#phase-3-wheel-fairness-and-polish) · [Checkpoint 4](#checkpoint-4) · [Coverage map](#coverage-map)
+**Contents:** [Phase 0: Setup](#phase-0-setup) · [Phase 1: Engine](#phase-1-engine) · [Checkpoint 2](#checkpoint-2) · [Phase 2: App](#phase-2-app) · [Checkpoint 3](#checkpoint-3) · [Phase 3: Wheel, fairness, polish](#phase-3-wheel-fairness-and-polish) · [Checkpoint 4](#checkpoint-4) · [Coverage map](#coverage-map) · [Real-world edge cases](#real-world-edge-cases)
 
 ## Build graph
 
@@ -194,3 +194,30 @@ Every SPEC edge case and definition-of-done item maps to a task.
 | DoD: labelled unofficial prototype | A10, A12 |
 | Rules sheet, last 20 numbers, payout on long press | A10, A6, A11 |
 | Commit before spin, reveal after, verify screen, honesty note | E2, E8, A9 |
+
+## Real-world edge cases
+
+What happens to a real player on a real phone, beyond the SPEC list. Each row is built and checked in its task, and the reviewer ticks the row off when that task lands. D15 has the reasoning for the two design changes.
+
+| # | Scenario | Expected behaviour | Task(s) |
+|---|---|---|---|
+| R1 | A call or notification arrives, or the app goes to the background, mid-spin | The animation is time-based. On return it jumps to the landing (or the result) on the committed pocket and settles once | A7, A8 |
+| R2 | The OS kills the app while chips are on the table (not locked yet) | The table is restored on reopen, with undo history cleared. No chips are debited, since debit happens only at lock (D15) | A2 |
+| R3 | Saving the locked round fails (disk full, storage error) | No spin starts. The round goes back to betting with the stake refunded in memory, and a plain message says the round couldn't be saved | A2 |
+| R4 | Data from an older version, or unreadable data | Corrupt data is kept as now. Unknown future versions are not overwritten blindly: the app starts fresh and keeps the old value under `.corrupt` | A2 |
+| R5 | Web: the page is refreshed mid-spin | Same as R1/kill: reopen in resume mode and settle once | A8 |
+| R6 | Web: the game is open in two tabs | Each save carries a revision number. A tab with a stale revision refuses to lock and asks for a reload, so one tab can't overwrite another's balance (D15) | A2 |
+| R7 | Double-tapping Spin, or tapping during the sheet transition | Exactly one lock. The button disables on the first tap | A5 |
+| R8 | Two fingers on the table at once | Only the first pointer previews and places. The second is ignored | A4 |
+| R9 | The selected chip costs more than the remaining balance | Unaffordable chips are dimmed. The selection drops to the largest affordable chip, and a refused tap says "You have N available" | A5 |
+| R10 | Hitting a spot or table limit | The message names the limit and what's left ("Max 5,000 on a number. 1,000 more allowed.") | A2, A5 |
+| R11 | Small or large phones, notch and Dynamic Island, landscape | Portrait-locked on phones. Layout holds from a 375 × 667 pt iPhone SE to Pro Max with safe areas respected, and no overflow | A6 |
+| R12 | Accessibility text sizes up to 3× | Numbers inside the grid are clamped so cells don't break. Everything else scales. Nothing is cut off | A6, A11 |
+| R13 | VoiceOver / TalkBack | Every cell, spot and chip has a label and an "add chip" action, so bets can be placed without seeing the grid | A11 |
+| R14 | Colour-blind players | Red and black pockets differ in lightness, not just hue (checked in greyscale), and the result is always spoken and written as "17 black" | A1, A6 |
+| R15 | Client seed with emoji, spaces or a huge paste | Accepted if 1–64 printable characters after trimming. UTF-8 bytes match the CLI. "Copy as CLI command" shell-quotes the seed | A9 |
+| R16 | Balance grows very large | Grouped digits ("12,480,000"), with no overflow in the header at 1.3× text | A6 |
+| R17 | Low Power Mode or dropped frames | The spin runs on elapsed time, not a frame count, so it still lands on time and on the right pocket | A3, A7 |
+| R18 | Airplane mode / no network | Everything works offline. There are no network calls | A6 (checked on simulator) |
+| R19 | Silent mode or haptics turned off | No sound in v1. Haptics follow the system setting | A11 |
+| R20 | Rebet after a restart | The last round's bets survive restarts and still go through balance and limit checks | E8, A2 |
