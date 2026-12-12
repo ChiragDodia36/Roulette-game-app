@@ -45,7 +45,7 @@ flowchart LR
 
 All under `packages/roulette_engine/`. Signatures: ARCHITECTURE §3. Code and tests are written against the **same signatures**, independently.
 
-- [ ] **E1. Wheel** ∥ **E1t** ∥ E2
+- [x] **E1. Wheel** ∥ **E1t** ∥ E2
   - Files: `lib/src/wheel.dart` · test: `test/wheel_test.dart`
   - SPEC: "The wheel", "Table layout".
   - Accept: order matches SPEC exactly; 18 red / 18 black / 1 green; the odd/red check rule holds for all 36; `neighbours(17, 2) == [2, 25, 17, 34, 6]` and it wraps around 0; dozen/column/parity/low-high return null or false for 0; red and black alternate all the way round the wheel.
