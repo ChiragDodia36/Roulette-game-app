@@ -57,7 +57,7 @@ All under `packages/roulette_engine/`. Signatures: ARCHITECTURE §3. Code and te
   - Files: `lib/src/bet_spot.dart` · test: `test/bet_spot_test.dart`
   - SPEC: "Inside bets", "Outside bets".
   - Accept: `allSpots()` has 37 straights, 60 splits, 12 streets, 2 trios, 22 corners, 1 first four, 11 six lines, 3 dozens, 3 columns and 6 even-money spots; `payoutRatio` is 35/17/11/11/8/8/5/2/2/1; invalid constructors throw `ArgumentError` (split 3/4, corner from 3, street row 12…); `fromId(spot.id) == spot` for every spot; value equality.
-- [ ] **E4. Call bets** ∥ **E4t** ∥ E5, E6, E7. Depends on E3.
+- [x] **E4. Call bets** ∥ **E4t** ∥ E5, E6, E7. Depends on E3.
   - Files: `lib/src/call_bets.dart` · test: `test/call_bets_test.dart`
   - SPEC: "Racetrack and call bets" (D1: engine only).
   - Accept: each expansion matches the placements table chip for chip; chip counts 9/6/5/4/2n+1; Voisins, Tiers and Orphelins partition all 37 numbers with no overlap; Jeu Zero ⊂ Voisins; uneven returns (Voisins pays more on 25/26/28/29; Orphelins pays more on 17); "17 and 2 neighbours" = 2, 25, 17, 34, 6; cost = chips × unit.
