@@ -61,7 +61,7 @@ All under `packages/roulette_engine/`. Signatures: ARCHITECTURE §3. Code and te
   - Files: `lib/src/call_bets.dart` · test: `test/call_bets_test.dart`
   - SPEC: "Racetrack and call bets" (D1: engine only).
   - Accept: each expansion matches the placements table chip for chip; chip counts 9/6/5/4/2n+1; Voisins, Tiers and Orphelins partition all 37 numbers with no overlap; Jeu Zero ⊂ Voisins; uneven returns (Voisins pays more on 25/26/28/29; Orphelins pays more on 17); "17 and 2 neighbours" = 2, 25, 17, 34, 6; cost = chips × unit.
-- [ ] **E5. Settlement** ∥ **E5t** ∥ E4, E6, E7. Depends on E3.
+- [x] **E5. Settlement** ∥ **E5t** ∥ E4, E6, E7. Depends on E3.
   - Files: `lib/src/settlement.dart` · test: `test/settlement_test.dart`
   - SPEC: "How a round works" step 5, "Special rules".
   - Accept: a win returns stake × (ratio + 1) (35 to 1 on 10 → 360); losses return 0; on 0 with La Partage, even money returns `amount ~/ 2` (15 → 7) and is flagged `partage`; dozens, columns and inside bets are unaffected by La Partage; per-bet outcomes are in input order; the totals add up.
