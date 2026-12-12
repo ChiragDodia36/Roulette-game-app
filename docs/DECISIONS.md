@@ -17,6 +17,7 @@ One entry per decision: the context, the options considered, the choice and why.
 | [D11](#d11-economy-and-limits) | Economy and limits | 10,000 start, chips 10–1K | 2026-12-12 |
 | [D12](#d12-build-loop-and-attribution) | Build loop and attribution | Small reviewed tasks, one commit each; commits solely Chirag's | 2026-12-12 |
 | [D13](#d13-device-checks) | Device checks | iPhone 16 Pro simulator + Chrome; no Android emulator | 2026-12-12 |
+| [D14](#d14-review-wont-fix-log) | Review won't-fix log | One line per skipped finding | 2026-12-12 |
 
 ---
 
@@ -128,3 +129,10 @@ Haptics (`HapticFeedback`), springs, sheets and painting come from the Flutter S
 **Options.** (a) iOS, Android and Chrome after every UI task. (b) The iPhone 16 Pro simulator only, plus a quick Chrome run for web. (c) iOS only.
 **Choice.** **(b)**, decided by Chirag. All simulator checks, screenshots and the demo recording use the **iPhone 16 Pro** simulator. Android is not run or tested on an emulator. The `android/` platform folder stays, so the codebase still targets all three platforms.
 **Why.** The demo and the outreach centre on iOS, where Offsuit's ratings live. Dropping emulator runs saves time on every UI task, and removes the Android SDK install as a blocker. Flutter's single codebase plus the engine's pure Dart tests cover Android logic.
+
+## D14. Review won't-fix log
+
+One line per finding we chose not to fix.
+
+- **S1, empty engine barrel** (major): the API is built in E1 to E9; the scaffold is meant to be empty.
+- **S1, `DEVELOPMENT_TEAM` pinned in `project.pbxproj`** (minor): Chirag is the only developer and needs his team for device builds. Simulator and web builds don't use it. Contributors change it locally in Xcode.

@@ -31,7 +31,7 @@ flowchart LR
 ## Phase 0: Setup
 
 - [x] **S0. Git and docs**. Git initialised, docs committed.
-- [ ] **S1. Workspace scaffold**. Generated files are an allowed exception to the 3-file limit.
+- [x] **S1. Workspace scaffold**. Generated files are an allowed exception to the 3-file limit.
   - Files: root `pubspec.yaml` (workspace), root `analysis_options.yaml`, `packages/roulette_engine/` via `dart create -t package` (then trim the sample code), `packages/roulette_engine/dart_test.yaml`, `app/` via `flutter create --platforms ios,android,web --org dev.chiragdodia --project-name roulette_app app`.
   - Accept:
     - `dart pub get` at the root resolves both packages with one lockfile.
