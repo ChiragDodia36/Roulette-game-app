@@ -69,7 +69,7 @@ All under `packages/roulette_engine/`. Signatures: ARCHITECTURE §3. Code and te
   - Files: `lib/src/table_bets.dart` · test: `test/table_bets_test.dart`
   - SPEC: "Edge cases". D11 limits.
   - Accept: stacks on one spot merge; spot, table, balance and minimum limits raise the right `RoundError`; `doubled` is one undo step and is refused (state unchanged) if it can't be covered; `placeAll` is one step; `undo` on empty is a no-op; `clear` resets the undo history; immutable (the old instance is unchanged).
-- [ ] **E7. Layout resolver** ∥ **E7t** ∥ E4, E5, E6. Depends on E3.
+- [x] **E7. Layout resolver** ∥ **E7t** ∥ E4, E5, E6. Depends on E3.
   - Files: `lib/src/layout_resolver.dart` · test: `test/layout_resolver_test.dart`
   - ARCHITECTURE §8.
   - Accept: a sweep over the plane at 0.01 steps yields exactly the inside spot set (37/60/12/2/22/1/11) and nothing else; targeted points: (1.5, 0.5) → straight 2, (1.0, 0.5) → split 1/2, (1.0, 1.0) → corner 1/2/4/5, (−0.2, 0.5) → street 1–3, (−0.2, 1.0) → six line 1–6, (−0.2, 0.0) → first four, (1.0, 0.0) → trio 0/1/2, (2.0, 0.0) → trio 0/2/3, (0.5, 0.0) → split 0/1, (1.5, −0.5) → 0; points outside return null.
