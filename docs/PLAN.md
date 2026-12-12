@@ -53,7 +53,7 @@ All under `packages/roulette_engine/`. Signatures: ARCHITECTURE §3. Code and te
   - Files: `lib/src/fair_rng.dart` · test: `test/fair_rng_test.dart`
   - SPEC: "Fairness scheme". ARCHITECTURE §7.
   - Accept: same inputs give the same pocket; `commitment` is lowercase hex SHA-256; the pocket uses the first byte < 222 mod 37, with the `:1`, `:2` counter fallback (tested with a stubbed digest path or a found vector); `verify` flags a changed seed, a wrong commitment or a wrong pocket; `secureSource` returns 32 bytes; 3 fixed test vectors computed independently in the test (with `package:crypto`) and pinned.
-- [ ] **E3. Bet spots** ∥ **E3t**. Depends on E1.
+- [x] **E3. Bet spots** ∥ **E3t**. Depends on E1.
   - Files: `lib/src/bet_spot.dart` · test: `test/bet_spot_test.dart`
   - SPEC: "Inside bets", "Outside bets".
   - Accept: `allSpots()` has 37 straights, 60 splits, 12 streets, 2 trios, 22 corners, 1 first four, 11 six lines, 3 dozens, 3 columns and 6 even-money spots; `payoutRatio` is 35/17/11/11/8/8/5/2/2/1; invalid constructors throw `ArgumentError` (split 3/4, corner from 3, street row 12…); `fromId(spot.id) == spot` for every spot; value equality.
