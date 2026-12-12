@@ -63,11 +63,11 @@ offsuit-roulette/
 │  │  ├─ wheel.dart              # EuropeanWheel, PocketColor
 │  │  ├─ bet_spot.dart           # BetKind, BetSpot, Bet
 │  │  ├─ call_bets.dart          # CallBet expansions (engine only in v1)
-│  │  ├─ table_bets.dart         # TableBets, TableLimits
+│  │  ├─ table_bets.dart         # TableBets, TableLimits, RoundError, RoundException
 │  │  ├─ settlement.dart         # settle(), Settlement, BetOutcome
 │  │  ├─ fair_rng.dart           # FairRng, VerifyResult
 │  │  ├─ layout_resolver.dart    # resolveTap()
-│  │  ├─ game_state.dart         # GameState, Phase, RoundException, records
+│  │  ├─ game_state.dart         # GameState, Phase, records
 │  │  └─ game_state_json.dart    # toJson / fromJson, schemaVersion
 │  ├─ bin/verify.dart            # `dart run roulette_engine:verify ...`
 │  ├─ dart_test.yaml             # declares the `slow` tag
@@ -172,6 +172,16 @@ final class CallBet {
 ### 3.4 Table bets (`table_bets.dart`)
 
 ```dart
+enum RoundError { wrongPhase, emptyTable, insufficientBalance, spotLimit,
+                  tableLimit, belowMinimum, nothingToRebet, topUpNotNeeded }
+
+/// [limit]: the cap that was hit (spot or table limit, the balance, or the minimum chip).
+/// [remaining]: how many more chips that cap allows right now (PLAN R10 messages).
+final class RoundException implements Exception {
+  const RoundException(this.error, {this.limit, this.remaining});
+  final RoundError error; final int? limit; final int? remaining;
+}
+
 final class TableLimits {
   final int minChip;            // 10
   final int maxInsideSpot;      // 5,000
@@ -261,10 +271,7 @@ BetSpot? resolveTap(double x, double y, {double tolX = 0.2, double tolY = 0.25})
 ```dart
 enum Phase { betting, locked, spinning, settled }
 
-enum RoundError { wrongPhase, emptyTable, insufficientBalance, spotLimit,
-                  tableLimit, belowMinimum, nothingToRebet, topUpNotNeeded }
-
-final class RoundException implements Exception { final RoundError error; }
+// RoundError and RoundException live in table_bets.dart (its first user) and are exported from the barrel.
 
 final class GameState {
   final Phase phase;

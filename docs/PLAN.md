@@ -65,7 +65,7 @@ All under `packages/roulette_engine/`. Signatures: ARCHITECTURE §3. Code and te
   - Files: `lib/src/settlement.dart` · test: `test/settlement_test.dart`
   - SPEC: "How a round works" step 5, "Special rules".
   - Accept: a win returns stake × (ratio + 1) (35 to 1 on 10 → 360); losses return 0; on 0 with La Partage, even money returns `amount ~/ 2` (15 → 7) and is flagged `partage`; dozens, columns and inside bets are unaffected by La Partage; per-bet outcomes are in input order; the totals add up.
-- [ ] **E6. Table bets** ∥ **E6t** ∥ E4, E5, E7. Depends on E3.
+- [x] **E6. Table bets** ∥ **E6t** ∥ E4, E5, E7. Depends on E3.
   - Files: `lib/src/table_bets.dart` · test: `test/table_bets_test.dart`
   - SPEC: "Edge cases". D11 limits.
   - Accept: stacks on one spot merge; spot, table, balance and minimum limits raise the right `RoundError`; `doubled` is one undo step and is refused (state unchanged) if it can't be covered; `placeAll` is one step; `undo` on empty is a no-op; `clear` resets the undo history; immutable (the old instance is unchanged).
