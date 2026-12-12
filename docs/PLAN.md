@@ -49,7 +49,7 @@ All under `packages/roulette_engine/`. Signatures: ARCHITECTURE §3. Code and te
   - Files: `lib/src/wheel.dart` · test: `test/wheel_test.dart`
   - SPEC: "The wheel", "Table layout".
   - Accept: order matches SPEC exactly; 18 red / 18 black / 1 green; the odd/red check rule holds for all 36; `neighbours(17, 2) == [2, 25, 17, 34, 6]` and it wraps around 0; dozen/column/parity/low-high return null or false for 0; red and black alternate all the way round the wheel.
-- [ ] **E2. Fair RNG** ∥ **E2t** ∥ E1
+- [x] **E2. Fair RNG** ∥ **E2t** ∥ E1
   - Files: `lib/src/fair_rng.dart` · test: `test/fair_rng_test.dart`
   - SPEC: "Fairness scheme". ARCHITECTURE §7.
   - Accept: same inputs give the same pocket; `commitment` is lowercase hex SHA-256; the pocket uses the first byte < 222 mod 37, with the `:1`, `:2` counter fallback (tested with a stubbed digest path or a found vector); `verify` flags a changed seed, a wrong commitment or a wrong pocket; `secureSource` returns 32 bytes; 3 fixed test vectors computed independently in the test (with `package:crypto`) and pinned.
