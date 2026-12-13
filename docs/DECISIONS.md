@@ -139,6 +139,7 @@ One line per finding we chose not to fix.
 - **S1, empty engine barrel** (major): the API is built in E1 to E9; the scaffold is meant to be empty.
 - **S1, `DEVELOPMENT_TEAM` pinned in `project.pbxproj`** (minor): Chirag is the only developer and needs his team for device builds. Simulator and web builds don't use it. Contributors change it locally in Xcode.
 - **E8, rename the restart test as an engine snapshot test** (minor): PLAN names it the restart test; the app-level kill and reopen test is A8.
+- **E9, allow an empty `--client-seed` in the verify CLI** (minor): the game only produces 1 to 64 character seeds, so an empty value means a broken copy and is reported as bad usage.
 
 ## D15. Real-world robustness
 
