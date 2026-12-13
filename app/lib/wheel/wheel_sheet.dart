@@ -315,17 +315,16 @@ class _Result extends StatelessWidget {
           label: 'Result $pocket $word',
           excludeSemantics: true,
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Container(
-                width: 12,
-                height: 12,
+                width: 14,
+                height: 14,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: tokens.pocketColor(pocket),
-                  border: Border.all(color: tokens.text2, width: 1),
+                  border: Border.all(color: tokens.text, width: 1.5),
                 ),
               ),
               const SizedBox(width: Space.s),

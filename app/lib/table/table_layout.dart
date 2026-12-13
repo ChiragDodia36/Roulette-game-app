@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -47,18 +48,58 @@ class TableLayout extends StatefulWidget {
   State<TableLayout> createState() => _TableLayoutState();
 }
 
-class _TableLayoutState extends State<TableLayout> {
+class _TableLayoutState extends State<TableLayout>
+    with SingleTickerProviderStateMixin {
   /// The spot under the finger, or null. Only the overlay listens to it.
   final ValueNotifier<BetSpot?> _preview = ValueNotifier(null);
   int? _pointer;
   TableGeometry? _geo;
 
+  /// Press position and the 500 ms long-press timer (preview only, no bet).
+  Offset _downAt = Offset.zero;
+  Timer? _longTimer;
+  final ValueNotifier<bool> _long = ValueNotifier(false);
+
+  /// One-shot highlight on the winning cell after a winning round.
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 600),
+  );
+  Object? _seenSettlement;
+  int _pulseNumber = 0;
+
   GameController get _c => widget.controller;
 
   @override
+  void initState() {
+    super.initState();
+    _seenSettlement = _c.state.lastSettlement;
+    _c.addListener(_onChange);
+  }
+
+  @override
   void dispose() {
+    _c.removeListener(_onChange);
+    _longTimer?.cancel();
+    _pulse.dispose();
     _preview.dispose();
+    _long.dispose();
     super.dispose();
+  }
+
+  void _onChange() {
+    final s = _c.state;
+    if (s.phase != Phase.betting ||
+        identical(s.lastSettlement, _seenSettlement)) {
+      return;
+    }
+    _seenSettlement = s.lastSettlement;
+    final r = s.lastSettlement;
+    if (r == null || r.net <= 0 || MediaQuery.disableAnimationsOf(context)) {
+      return;
+    }
+    _pulseNumber = r.pocket;
+    _pulse.forward(from: 0);
   }
 
   bool get _canBet => _c.state.phase == Phase.betting && !_c.busy;
@@ -66,19 +107,32 @@ class _TableLayoutState extends State<TableLayout> {
   void _down(PointerDownEvent e) {
     if (_pointer != null || !_canBet) return; // first pointer only (R8)
     _pointer = e.pointer;
+    _downAt = e.localPosition;
     _preview.value = _geo!.spotAt(e.localPosition);
+    _longTimer = Timer(const Duration(milliseconds: 500), () {
+      _long.value = true;
+      HapticFeedback.selectionClick();
+    });
   }
 
   void _move(PointerMoveEvent e) {
     if (e.pointer != _pointer) return;
+    if (!_long.value && (e.localPosition - _downAt).distance > 10) {
+      _longTimer?.cancel();
+    }
     _preview.value = _geo!.spotAt(e.localPosition);
   }
 
   void _up(PointerUpEvent e) {
     if (e.pointer != _pointer) return;
     final spot = _preview.value;
+    final wasLong = _long.value;
     _end();
-    if (spot == null || !_canBet) return;
+    if (spot == null || wasLong || !_canBet) return;
+    _place(spot);
+  }
+
+  void _place(BetSpot spot) {
     final before = _c.state.table.total;
     _c.place(spot);
     if (_c.state.table.total > before) HapticFeedback.selectionClick();
@@ -90,6 +144,8 @@ class _TableLayoutState extends State<TableLayout> {
 
   void _end() {
     _pointer = null;
+    _longTimer?.cancel();
+    _long.value = false;
     _preview.value = null;
   }
 
@@ -98,43 +154,59 @@ class _TableLayoutState extends State<TableLayout> {
     final tokens = context.tokens;
     return LayoutBuilder(
       builder: (context, box) {
-        final geo = _geo = TableGeometry(box.biggest);
+        final geo = TableGeometry(box.biggest);
+        // Too short for the minimum cell height: lay out at that height and
+        // let the FittedBox scale the whole table down uniformly.
+        final scaled = geo.size.height > box.maxHeight + 0.01;
+        _geo = geo;
+        Widget table = Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: _down,
+          onPointerMove: _move,
+          onPointerUp: _up,
+          onPointerCancel: _cancel,
+          child: SizedBox.fromSize(
+            size: geo.size,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                ..._grid(geo, tokens),
+                _Highlight(geo: geo, preview: _preview, tokens: tokens),
+                ListenableBuilder(
+                  listenable: _c,
+                  builder: (_, _) => Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      // After lock the table is empty; keep showing the
+                      // committed chips until the next round.
+                      for (final b
+                          in _c.state.committed?.bets ?? _c.state.table.bets)
+                        _chip(geo, tokens, b.spot, b.amount),
+                    ],
+                  ),
+                ),
+                _WinPulse(
+                  geo: geo,
+                  animation: _pulse,
+                  number: () => _pulseNumber,
+                  tokens: tokens,
+                ),
+                _Label(
+                  geo: geo,
+                  preview: _preview,
+                  isLong: _long,
+                  tokens: tokens,
+                ),
+              ],
+            ),
+          ),
+        );
+        if (scaled) table = FittedBox(fit: BoxFit.contain, child: table);
         return Align(
           alignment: Alignment.topLeft,
           child: MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1.3,
-            child: Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: _down,
-              onPointerMove: _move,
-              onPointerUp: _up,
-              onPointerCancel: _cancel,
-              child: SizedBox.fromSize(
-                size: geo.size,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    ..._grid(geo, tokens),
-                    _Highlight(geo: geo, preview: _preview, tokens: tokens),
-                    ListenableBuilder(
-                      listenable: _c,
-                      builder: (_, _) => Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          // After lock the table is empty; keep showing the
-                          // committed chips until the next round.
-                          for (final b
-                              in _c.state.committed?.bets ??
-                                  _c.state.table.bets)
-                            _chip(geo, tokens, b.spot, b.amount),
-                        ],
-                      ),
-                    ),
-                    _Label(geo: geo, preview: _preview, tokens: tokens),
-                  ],
-                ),
-              ),
-            ),
+            child: table,
           ),
         );
       },
@@ -196,28 +268,47 @@ class _TableLayoutState extends State<TableLayout> {
     return '${n ~/ 1000}K';
   }
 
+  /// Chips on [spot] right now, including a locked round's.
+  int _amountOn(BetSpot spot) {
+    final bets = _c.state.committed?.bets;
+    if (bets == null) return _c.state.table.stacks[spot] ?? 0;
+    return bets.where((b) => b.spot == spot).fold(0, (a, b) => a + b.amount);
+  }
+
   List<Widget> _grid(TableGeometry geo, RouletteTokens t) {
     Widget cell(
       Rect r,
       Color fill,
       Widget label, {
       Key? key,
-      String? semantics,
+      required BetSpot spot,
+      required String name,
+      Alignment align = Alignment.center,
     }) => Positioned.fromRect(
       key: key,
       rect: r.deflate(1),
-      child: Semantics(
-        label: semantics,
-        excludeSemantics: semantics != null,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(Radii.cell),
-          ),
-          child: Center(
-            child: FittedBox(fit: BoxFit.scaleDown, child: label),
-          ),
-        ),
+      child: ListenableBuilder(
+        listenable: _c,
+        builder: (_, _) {
+          final on = _amountOn(spot);
+          return Semantics(
+            button: true,
+            label: on > 0 ? '$name, $on on it' : name,
+            excludeSemantics: true,
+            enabled: _canBet,
+            onTap: _canBet ? () => _place(spot) : null,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: fill,
+                borderRadius: BorderRadius.circular(Radii.cell),
+              ),
+              child: Align(
+                alignment: align,
+                child: FittedBox(fit: BoxFit.scaleDown, child: label),
+              ),
+            ),
+          );
+        },
       ),
     );
 
@@ -289,7 +380,8 @@ class _TableLayoutState extends State<TableLayout> {
           t.pocketColor(n),
           text('$n', TypeScale.gridNumber),
           key: Key('cell-$n'),
-          semantics: '$n, ${EuropeanWheel.colorOf(n).name}',
+          spot: BetSpot.straight(n),
+          name: '$n, ${EuropeanWheel.colorOf(n).name}',
         ),
       for (final s in TableGeometry.outsideSpots)
         cell(
@@ -297,7 +389,13 @@ class _TableLayoutState extends State<TableLayout> {
           t.surface,
           outsideLabel(s),
           key: Key('spot-${s.id}'),
-          semantics: TableLayout.betName(s),
+          spot: s,
+          name: '${TableLayout.betName(s)}, pays ${s.payoutRatio} to 1',
+          // Labels ride high (dozens, even-money) or left (columns) so the
+          // chip, anchored below or right, never covers them.
+          align: s.kind == BetKind.column
+              ? const Alignment(-0.55, 0)
+              : const Alignment(0, -0.5),
         ),
     ];
   }
@@ -352,18 +450,21 @@ class _Label extends StatelessWidget {
   const _Label({
     required this.geo,
     required this.preview,
+    required this.isLong,
     required this.tokens,
   });
 
   final TableGeometry geo;
   final ValueNotifier<BetSpot?> preview;
+  final ValueNotifier<bool> isLong;
   final RouletteTokens tokens;
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<BetSpot?>(
-      valueListenable: preview,
-      builder: (_, spot, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([preview, isLong]),
+      builder: (_, _) {
+        final spot = preview.value;
         if (spot == null) return const SizedBox.shrink();
         final a = geo.anchorOf(spot);
         final width = geo.size.width;
@@ -389,8 +490,53 @@ class _Label extends StatelessWidget {
                     vertical: Space.s,
                   ),
                   child: Text(
-                    '${TableLayout.betName(spot)} · ${spot.payoutRatio} to 1',
+                    '${TableLayout.betName(spot)} · ${spot.payoutRatio} to 1'
+                    '${isLong.value ? ' · covers ${spot.pockets.length}' : ''}',
                     style: TypeScale.caption.copyWith(color: tokens.text),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// One 600 ms brightening of the winning number's cell: fades out while the
+/// cell scales 1.0 to 1.06 and back. No overshoot.
+class _WinPulse extends StatelessWidget {
+  const _WinPulse({
+    required this.geo,
+    required this.animation,
+    required this.number,
+    required this.tokens,
+  });
+
+  final TableGeometry geo;
+  final AnimationController animation;
+  final int Function() number;
+  final RouletteTokens tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (_, _) {
+        if (!animation.isAnimating) return const SizedBox.shrink();
+        final t = Curves.easeOut.transform(animation.value);
+        return Positioned.fromRect(
+          rect: geo.cellRect(number()).deflate(1),
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: 1 - t,
+              child: Transform.scale(
+                scale: 1 + 0.06 * math.sin(math.pi * t),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: tokens.highlight,
+                    borderRadius: BorderRadius.circular(Radii.cell),
                   ),
                 ),
               ),

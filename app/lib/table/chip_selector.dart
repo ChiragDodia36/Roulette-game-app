@@ -62,6 +62,7 @@ class _ChipState extends State<_Chip> {
   static const double _ring = 2.5;
 
   bool _down = false;
+  bool _focus = false;
 
   void _set(bool v) {
     if (_down != v) setState(() => _down = v);
@@ -78,43 +79,66 @@ class _ChipState extends State<_Chip> {
       label: 'Chip $v',
       excludeSemantics: true,
       onTap: widget.onTap,
-      child: Listener(
-        onPointerDown: (_) => _set(true),
-        onPointerUp: (_) => _set(false),
-        onPointerCancel: (_) => _set(false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: AnimatedOpacity(
-            opacity: widget.affordable ? 1 : 0.4,
-            duration: const Duration(milliseconds: 150),
-            child: AnimatedScale(
-              scale: _down ? 0.97 : 1,
-              duration: const Duration(milliseconds: 100),
-              curve: Curves.easeOut,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
+      child: FocusableActionDetector(
+        onShowFocusHighlight: (v) => setState(() => _focus = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap();
+              return null;
+            },
+          ),
+        },
+        child: Listener(
+          onPointerDown: (_) => _set(true),
+          onPointerUp: (_) => _set(false),
+          onPointerCancel: (_) => _set(false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: AnimatedOpacity(
+              opacity: widget.affordable ? 1 : 0.4,
+              duration: const Duration(milliseconds: 150),
+              child: AnimatedScale(
+                scale: _down ? 0.97 : 1,
+                duration: const Duration(milliseconds: 100),
                 curve: Curves.easeOut,
-                padding: const EdgeInsets.all(_gap),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: widget.selected ? t.text : Colors.transparent,
-                    width: _ring,
-                  ),
-                ),
-                child: Container(
-                  width: _face,
-                  height: _face,
-                  alignment: Alignment.center,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  curve: Curves.easeOut,
+                  padding: const EdgeInsets.all(_gap),
+                  // Selection is the solid ring; keyboard focus adds a
+                  // second, outer ring so it shows on the selected chip too.
+                  foregroundDecoration: _focus
+                      ? BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: t.text2,
+                            width: 2,
+                            strokeAlign: BorderSide.strokeAlignOutside,
+                          ),
+                        )
+                      : null,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: t.chipColor(v),
+                    border: Border.all(
+                      color: widget.selected ? t.text : Colors.transparent,
+                      width: _ring,
+                    ),
                   ),
-                  child: Text(
-                    label,
-                    style: TypeScale.button.copyWith(
-                      color: t.chipLabelColor(v),
+                  child: Container(
+                    width: _face,
+                    height: _face,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: t.chipColor(v),
+                    ),
+                    child: Text(
+                      label,
+                      style: TypeScale.button.copyWith(
+                        color: t.chipLabelColor(v),
+                      ),
                     ),
                   ),
                 ),

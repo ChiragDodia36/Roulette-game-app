@@ -125,4 +125,26 @@ void main() {
     expect(c.state.history, hasLength(1));
     expect(settles, lessThanOrEqualTo(1));
   });
+
+  testWidgets('3x text on 375x667 does not overflow', (tester) async {
+    _size(tester, 375, 667);
+    final c = GameController(MemoryGameStore(), seeds: _seeds());
+    addTearDown(c.dispose);
+    await c.init();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(3)),
+          child: child!,
+        ),
+        home: TableScreen(controller: c),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 400));
+  });
 }

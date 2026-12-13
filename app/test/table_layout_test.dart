@@ -138,7 +138,92 @@ void main() {
     await _settle(tester);
   });
 
+  testWidgets('long press previews with a cover count and does not place', (
+    tester,
+  ) async {
+    final c = await _pumpTable(tester);
+    final g = await tester.startGesture(_g(tester, _geo.cellRect(17).center));
+    await tester.pump(const Duration(milliseconds: 550));
+    expect(find.textContaining('covers 1'), findsOneWidget);
+    await g.up();
+    await tester.pump();
+    expect(c.state.table.stacks, isEmpty);
+    await _settle(tester);
+  });
+
+  testWidgets('moving more than 10 pt before 500 ms still places', (
+    tester,
+  ) async {
+    final c = await _pumpTable(tester);
+    final start = _g(tester, _geo.cellRect(17).center);
+    final g = await tester.startGesture(start);
+    await g.moveTo(start + const Offset(12, 0));
+    await tester.pump(const Duration(milliseconds: 600));
+    await g.moveTo(start);
+    await g.up();
+    await tester.pump();
+    expect(c.state.table.stacks, {BetSpot.straight(17): 10});
+    await _settle(tester);
+  });
+
+  testWidgets('short window scales the table and 17 is still tappable', (
+    tester,
+  ) async {
+    final c = GameController(
+      MemoryGameStore(),
+      seeds: () => List.filled(32, 7),
+    );
+    addTearDown(c.dispose);
+    await c.init();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 390,
+              height: 300,
+              child: TableLayout(controller: c),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester.getSize(find.byType(TableLayout)).height,
+      lessThanOrEqualTo(300),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const Key('cell-17')));
+    await tester.pump();
+    expect(c.state.table.stacks, {BetSpot.straight(17): 10});
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('semantics: number cells place via onTap and report stacks', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final c = await _pumpTable(tester);
+    expect(find.bySemanticsLabel('17, black'), findsOneWidget);
+    tester.semantics.tap(find.semantics.byLabel('17, black'));
+    await tester.pump();
+    expect(c.state.table.stacks, {BetSpot.straight(17): 10});
+    expect(find.bySemanticsLabel('17, black, 10 on it'), findsOneWidget);
+    expect(find.bySemanticsLabel('Red, pays 1 to 1'), findsOneWidget);
+    await _settle(tester);
+    handle.dispose();
+  });
+
   group('TableGeometry', () {
+    test('outside chips sit below or right of the label', () {
+      final d = _geo.rectOfOutside(BetSpot.dozen(2));
+      expect(_geo.anchorOf(BetSpot.dozen(2)).dy, greaterThan(d.center.dy));
+      final col = _geo.rectOfOutside(BetSpot.column(1));
+      expect(_geo.anchorOf(BetSpot.column(1)).dx, greaterThan(col.center.dx));
+    });
+
     test('toWidget inverts toTable', () {
       for (final p in const [
         Offset(10, 20),

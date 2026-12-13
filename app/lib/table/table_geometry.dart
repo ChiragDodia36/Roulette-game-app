@@ -124,7 +124,7 @@ final class TableGeometry {
   }
 
   /// Where chips for [spot] sit, in widget coordinates. Uses the same points
-  /// [resolveTap] resolves back to [spot].
+  /// [resolveTap] resolves back to [spot]; outside chips sit clear of the label.
   Offset anchorOf(BetSpot spot) {
     final p = spot.pockets;
     switch (spot.kind) {
@@ -150,8 +150,14 @@ final class TableGeometry {
         return toWidget(const Offset(-0.2, 0));
       case BetKind.sixLine:
         return toWidget(Offset(-0.2, (p.first - 1) ~/ 3 + 1));
+      case BetKind.column:
+        // Right part of the cell, clear of the "2:1" label.
+        final r = rectOfOutside(spot);
+        return Offset(r.left + 0.78 * r.width, r.center.dy);
       default:
-        return rectOfOutside(spot).center;
+        // Dozens and even-money: below the label, which sits near the top.
+        final r = rectOfOutside(spot);
+        return Offset(r.center.dx, r.top + 0.75 * r.height);
     }
   }
 }

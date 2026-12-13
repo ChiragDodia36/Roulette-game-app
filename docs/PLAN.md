@@ -148,7 +148,7 @@ Send Chirag iPhone 16 Pro simulator screenshots (plus one from Chrome) of the pl
   - Files: `lib/wheel/wheel_painter.dart`, `lib/wheel/wheel_sheet.dart`
   - D6, ARCHITECTURE §9.
   - Accept: the layered painter (bowl, cached rotor `ui.Picture`, cone, ball with shadow) under a perspective tilt; pocket numbers readable on the near side; the sheet is non-dismissible while spinning, plays the `SpinPlan`, calls `finishSpin`, then shows the result; 60 fps in profile mode on the iPhone 16 Pro simulator and Chrome (DevTools frame chart screenshot); reviewed visually against Apple's HIG before commit.
-- [ ] **A8. Resume after kill** ∥ **A8t**. Depends on A7.
+- [x] **A8. Resume after kill** ∥ **A8t**. Depends on A7.
   - Files: `lib/main.dart` (resume hook), `lib/wheel/wheel_sheet.dart` (resume mode) · test: `test/restart_widget_test.dart`
   - SPEC: "App killed mid-spin".
   - Accept: launching with a stored locked state opens the wheel sheet in resume mode and settles once; widget test: lock, dispose the tree, rebuild with the same store, and there's exactly one settlement with the same pocket and the balance correct; manual: kill the app on the iPhone 16 Pro simulator mid-spin and reopen (recorded for the demo).
@@ -159,7 +159,7 @@ Send Chirag iPhone 16 Pro simulator screenshots (plus one from Chrome) of the pl
 - [x] **A10. Intro + rules** ∥ A9. Depends on CP3.
   - Files: `lib/info/intro_screen.dart`, `lib/info/rules_sheet.dart`, `lib/app.dart`
   - Accept: the intro shows once (flag in prefs) with the disclaimer word for word; the rules sheet has the payout table from `BetSpot` (not hard-coded numbers), the La Partage toggle (betting only), the "history only, every spin is independent" note and the disclaimer; `app.dart` holds the `MaterialApp` and the intro gate.
-- [ ] **A11. Feel and access**. Depends on A8, A9, A10.
+- [x] **A11. Feel and access**. Depends on A8, A9, A10.
   - Files: `lib/table/table_layout.dart`, `lib/wheel/wheel_sheet.dart`, `lib/table/table_screen.dart`
   - ARCHITECTURE §11 motion and haptics.
   - Accept: haptics as specified (rate-limited tick); reduced motion uses `SpinPlan.reducedMotion` and skips the count-up; Semantics labels on every cell ("17, black, 100 on it"), spot and button; long press shows the payout preview without placing; the win count-up and single pulse.
