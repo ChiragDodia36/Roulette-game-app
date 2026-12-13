@@ -142,6 +142,8 @@ One line per finding we chose not to fix.
 - **E9, allow an empty `--client-seed` in the verify CLI** (minor): the game only produces 1 to 64 character seeds, so an empty value means a broken copy and is reported as bad usage.
 - **A2, make the cross-tab revision check atomic** (major): preferences and localStorage have no compare-and-set. The check refuses any tab that saw an older revision; only two tabs saving in the same few milliseconds could both pass, which a single player can't realistically do.
 - **A2, wait for a durable disk acknowledgement before spinning** (major): `SharedPreferencesAsync` writes through `cfprefsd` on iOS (survives an app crash), DataStore on Android (completes after the disk write) and synchronous localStorage on web. The remaining gap is power loss mid-write, which no app-level change closes.
+- **A9, seed field counts characters as the engine does** (minor): the field counts what the player sees and the engine counts code points, so a seed of skin-toned emoji can show under 64 and still be refused. Save shows "Use 1 to 64 characters", so nothing is lost.
+- **A7, perspective-aware vertical fit in the wheel painter** (minor): the sheet always sizes the wheel box to the wheel's projected aspect, so the extreme wide-and-short case doesn't occur.
 
 ## D15. Real-world robustness
 
