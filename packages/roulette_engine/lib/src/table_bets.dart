@@ -145,6 +145,10 @@ final class TableBets {
   /// Removes every chip and the undo history.
   TableBets clear() => empty;
 
+  /// The same stacks with no undo history, for a table restored after a
+  /// restart (PLAN R2).
+  TableBets withoutHistory() => TableBets._(_stacks, const []);
+
   TableBets _add(List<Bet> adds, int available, TableLimits limits) {
     for (final b in adds) {
       if (b.amount < limits.minChip) {

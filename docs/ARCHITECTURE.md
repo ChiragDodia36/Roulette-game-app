@@ -278,7 +278,7 @@ final class GameState {
   final int balance;                 // excludes the stake of a committed round
   final TableBets table;             // betting phase only
   final List<Bet> lastBets;          // for Rebet
-  final bool laPartage;
+  final bool laPartage;             // on by default (D16)
   final FairnessState fairness;      // hidden server seed, commitment, client seed, nonce
   final CommittedRound? committed;   // set from lock until nextRound
   final Settlement? lastSettlement;  // set by settle
@@ -297,8 +297,8 @@ final class GameState {
   GameState undo();
   GameState clear();
   GameState rebet();
-  GameState double();
-  GameState setClientSeed(String seed);            // 1..64 printable ASCII
+  GameState doubleBets();                         // `double` would shadow the type
+  GameState setClientSeed(String seed);            // trimmed, 1..64 chars, no control chars (PLAN R15)
   GameState setLaPartage(bool on);
   GameState topUp();                               // balance := startingBalance
 

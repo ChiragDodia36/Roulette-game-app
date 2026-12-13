@@ -73,7 +73,7 @@ All under `packages/roulette_engine/`. Signatures: ARCHITECTURE §3. Code and te
   - Files: `lib/src/layout_resolver.dart` · test: `test/layout_resolver_test.dart`
   - ARCHITECTURE §8.
   - Accept: a sweep over the plane at 0.01 steps yields exactly the inside spot set (37/60/12/2/22/1/11) and nothing else; targeted points: (1.5, 0.5) → straight 2, (1.0, 0.5) → split 1/2, (1.0, 1.0) → corner 1/2/4/5, (−0.2, 0.5) → street 1–3, (−0.2, 1.0) → six line 1–6, (−0.2, 0.0) → first four, (1.0, 0.0) → trio 0/1/2, (2.0, 0.0) → trio 0/2/3, (0.5, 0.0) → split 0/1, (1.5, −0.5) → 0; points outside return null.
-- [ ] **E8. Game state + JSON** ∥ **E8t**. Depends on E2, E5, E6.
+- [x] **E8. Game state + JSON** ∥ **E8t**. Depends on E2, E5, E6.
   - Files: `lib/src/game_state.dart`, `lib/src/game_state_json.dart` · tests: `test/game_state_test.dart`, `test/restart_test.dart`
   - SPEC: "How a round works", "Edge cases", "Fairness scheme". ARCHITECTURE §5–6.
   - Accept:

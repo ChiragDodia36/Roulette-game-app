@@ -19,6 +19,7 @@ One entry per decision: the context, the options considered, the choice and why.
 | [D13](#d13-device-checks) | Device checks | iPhone 16 Pro simulator + Chrome; no Android emulator | 2026-12-12 |
 | [D14](#d14-review-wont-fix-log) | Review won't-fix log | One line per skipped finding | 2026-12-12 |
 | [D15](#d15-real-world-robustness) | Real-world robustness | Persist the betting table; revision guard for web tabs | 2026-12-12 |
+| [D16](#d16-la-partage-default) | La Partage default | On | 2026-12-12 |
 
 ---
 
@@ -137,6 +138,7 @@ One line per finding we chose not to fix.
 
 - **S1, empty engine barrel** (major): the API is built in E1 to E9; the scaffold is meant to be empty.
 - **S1, `DEVELOPMENT_TEAM` pinned in `project.pbxproj`** (minor): Chirag is the only developer and needs his team for device builds. Simulator and web builds don't use it. Contributors change it locally in Xcode.
+- **E8, rename the restart test as an engine snapshot test** (minor): PLAN names it the restart test; the app-level kill and reopen test is A8.
 
 ## D15. Real-world robustness
 
@@ -144,3 +146,10 @@ One line per finding we chose not to fix.
 **Options.** (a) Save only at lock and settle. (b) Also save the betting table on every change (debounced 300 ms). Store a revision number with every save, and refuse to lock if the stored revision moved on.
 **Choice.** **(b)**.
 **Why.** Losing a carefully placed layout to a phone call is the kind of "lost state" complaint Offsuit's players already make. The save is the same one-key atomic write, so it adds no risk. No chips are debited before lock, so a restored table can never cost or create chips. The revision check is a few lines and closes the only way a balance could be overwritten. The full list of scenarios is in PLAN.md, "Real-world edge cases".
+
+## D16. La Partage default
+
+**Context.** SPEC makes La Partage a toggle but doesn't say where it starts.
+**Options.** (a) Off, the plain 2.70% European game. (b) On, which halves the edge on even-money bets to 1.35%.
+**Choice.** **(b)**, on by default. Players can turn it off in the rules sheet during betting.
+**Why.** It's the better deal for the player, which fits Offsuit's "love card games, hate scams" stance. It's also the rule SPEC recommends for v1 over En Prison.
