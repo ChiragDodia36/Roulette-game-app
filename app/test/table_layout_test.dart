@@ -1,0 +1,165 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:roulette_app/state/game_controller.dart';
+import 'package:roulette_app/state/game_store.dart';
+import 'package:roulette_app/table/table_geometry.dart';
+import 'package:roulette_app/table/table_layout.dart';
+import 'package:roulette_app/theme/app_theme.dart';
+import 'package:roulette_engine/roulette_engine.dart';
+
+const _size = Size(390, 640);
+final _geo = TableGeometry(_size);
+
+Future<GameController> _pumpTable(WidgetTester tester) async {
+  final c = GameController(MemoryGameStore(), seeds: () => List.filled(32, 7));
+  addTearDown(c.dispose);
+  await c.init();
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: appTheme(),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: _size.width,
+            height: _size.height,
+            child: TableLayout(controller: c),
+          ),
+        ),
+      ),
+    ),
+  );
+  return c;
+}
+
+/// Lets the controller's debounced save fire so no timer is left pending.
+Future<void> _settle(WidgetTester tester) =>
+    tester.pump(const Duration(milliseconds: 400));
+
+/// Widget point to global point (the table sits at the top-left).
+Offset _g(WidgetTester tester, Offset local) =>
+    tester.getTopLeft(find.byType(TableLayout)) + local;
+
+Offset _table(WidgetTester tester, double x, double y) =>
+    _g(tester, _geo.toWidget(Offset(x, y)));
+
+void main() {
+  testWidgets('tap on 17 places a straight', (tester) async {
+    final c = await _pumpTable(tester);
+    await tester.tapAt(_g(tester, _geo.cellRect(17).center));
+    await tester.pump();
+    expect(c.state.table.stacks, {BetSpot.straight(17): 10});
+    await _settle(tester);
+  });
+
+  testWidgets('slide to the 17/20 line places that split', (tester) async {
+    final c = await _pumpTable(tester);
+    final g = await tester.startGesture(_g(tester, _geo.cellRect(17).center));
+    await g.moveTo(_table(tester, 1.5, 6.0));
+    await g.up();
+    await tester.pump();
+    expect(c.state.table.stacks, {BetSpot.split(17, 20): 10});
+    await _settle(tester);
+  });
+
+  testWidgets('sliding off the table cancels', (tester) async {
+    final c = await _pumpTable(tester);
+    final g = await tester.startGesture(_g(tester, _geo.cellRect(17).center));
+    await g.moveTo(const Offset(380, 700));
+    await g.up();
+    await tester.pump();
+    expect(c.state.table.stacks, isEmpty);
+    await _settle(tester);
+  });
+
+  testWidgets('outside strips place red and 2nd dozen', (tester) async {
+    final c = await _pumpTable(tester);
+    await tester.tap(
+      find.byKey(
+        const Key(
+          'spot-red:1-3-5-7-9-12-14-16-18-19-'
+          '21-23-25-27-30-32-34-36',
+        ),
+      ),
+    );
+    await tester.tap(find.text('2nd 12'));
+    await tester.pump();
+    expect(c.state.table.stacks, {
+      BetSpot.even(BetKind.red): 10,
+      BetSpot.dozen(2): 10,
+    });
+    await _settle(tester);
+  });
+
+  testWidgets('does nothing once the round is locked', (tester) async {
+    final c = await _pumpTable(tester);
+    await tester.tapAt(_g(tester, _geo.cellRect(17).center));
+    await tester.pump();
+    await c.spin();
+    await tester.pump();
+    expect(c.state.phase, isNot(Phase.betting));
+    final before = c.state.table;
+    await tester.tapAt(_g(tester, _geo.cellRect(5).center));
+    await tester.pump();
+    expect(c.state.table, before);
+    expect(c.state.table.stacks.containsKey(BetSpot.straight(5)), isFalse);
+    await _settle(tester);
+  });
+
+  testWidgets('a second pointer is ignored while the first is down', (
+    tester,
+  ) async {
+    final c = await _pumpTable(tester);
+    final a = await tester.startGesture(
+      _g(tester, _geo.cellRect(17).center),
+      pointer: 1,
+    );
+    final b = await tester.startGesture(
+      _g(tester, _geo.cellRect(5).center),
+      pointer: 2,
+    );
+    await b.up();
+    await a.up();
+    await tester.pump();
+    expect(c.state.table.stacks, {BetSpot.straight(17): 10});
+    await _settle(tester);
+  });
+
+  testWidgets('label shows during a press and goes after release', (
+    tester,
+  ) async {
+    await _pumpTable(tester);
+    final g = await tester.startGesture(_g(tester, _geo.cellRect(17).center));
+    await tester.pump();
+    expect(find.text('Straight 17 · 35 to 1'), findsOneWidget);
+    await g.up();
+    await tester.pump();
+    expect(find.text('Straight 17 · 35 to 1'), findsNothing);
+    await _settle(tester);
+  });
+
+  group('TableGeometry', () {
+    test('toWidget inverts toTable', () {
+      for (final p in const [
+        Offset(10, 20),
+        Offset(200, 333),
+        Offset(389, 600),
+      ]) {
+        final q = _geo.toWidget(_geo.toTable(p));
+        expect((q - p).distance, lessThan(1e-9));
+      }
+    });
+
+    test('every spot resolves back from its anchor', () {
+      for (final s in BetSpot.allSpots()) {
+        expect(_geo.spotAt(_geo.anchorOf(s)), s, reason: s.id);
+      }
+    });
+
+    test('names', () {
+      expect(TableLayout.betName(BetSpot.corner(17)), 'Corner 17·18·20·21');
+      expect(TableLayout.betName(BetSpot.sixLine(4)), 'Six line 13–18');
+      expect(TableLayout.betName(BetSpot.dozen(1)), '1st 12');
+    });
+  });
+}
