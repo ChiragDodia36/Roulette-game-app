@@ -85,10 +85,10 @@ All under `packages/roulette_engine/`. Signatures: ARCHITECTURE §3. Code and te
     - `topUp` works only when the balance is < 10.
     - JSON round-trips equal for every phase, and `spinning` is saved as `locked`.
     - **Restart test:** serialise at every point of a round, restore, finish the round, and the balance changes exactly once with the same pocket.
-- [ ] **E9. Public API, verify CLI, engine README**. Depends on E4, E7, E8.
+- [x] **E9. Public API, verify CLI, engine README**. Depends on E4, E7, E8.
   - Files: `lib/roulette_engine.dart`, `bin/verify.dart`, `README.md` (engine)
   - Accept: the barrel exports only the ARCHITECTURE §3 API (no `src/` leaks); `dart run roulette_engine:verify --server-seed … --commitment … --client-seed … --nonce …` prints `hash ✓/✗` and `pocket N`, exits 1 on a mismatch and prints usage on bad arguments; the README shows install, the API overview and how to verify.
-- [ ] **E10. Edge and fairness suite**. Depends on E9.
+- [x] **E10. Edge and fairness suite**. Depends on E9.
   - Files: `test/house_edge_test.dart`, `test/uniformity_test.dart`
   - SPEC: "House edge math", "Definition of done".
   - Accept: for every spot in `allSpots()`, the sum of returns over all 37 pockets for a 1-chip stake == 36 (exact integers, so edge = 1/37); even money with La Partage returns 36.5 per 37 (checked with a stake of 2: Σ = 73, so the edge is 1/74 = 1.35%); call bets have the same 36/37 ratio; a 1,000,000-spin chi-square over sequential nonces is < 67.99 (36 df, p = 0.001), tagged `slow`; `dart test -x slow` runs in under 10 s.
