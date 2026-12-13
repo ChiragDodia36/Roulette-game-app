@@ -100,10 +100,10 @@ Stop and show Chirag the engine test summary (counts, slow suite result), the AP
 
 All under `app/`. ARCHITECTURE §10–11.
 
-- [ ] **A1. Theme tokens** ∥ A2, A3
+- [x] **A1. Theme tokens** ∥ A2, A3
   - Files: `lib/theme/tokens.dart`, `lib/theme/app_theme.dart`
   - Accept: `RouletteTokens extends ThemeExtension` with exactly the §11 colours, spacing, radii and type scale; `appTheme()` is dark, uses the system font and tabular figures on number styles; nothing outside these files hard-codes a colour (enforced at review).
-- [ ] **A2. Store + controller** ∥ **A2t** ∥ A1, A3
+- [x] **A2. Store + controller** ∥ **A2t** ∥ A1, A3
   - Files: `lib/state/game_store.dart`, `lib/state/game_controller.dart` · test: `test/game_controller_test.dart`
   - D3, D4.
   - Accept:
@@ -113,7 +113,7 @@ All under `app/`. ARCHITECTURE §10–11.
     - `init()` with a stored locked state exposes `needsResume`.
     - Every `RoundError` maps to a plain message that includes the amounts.
     - No widget imports.
-- [ ] **A3. Spin plan** ∥ **A3t** ∥ A1, A2
+- [x] **A3. Spin plan** ∥ **A3t** ∥ A1, A2
   - Files: `lib/wheel/spin_plan.dart` · test: `test/spin_plan_test.dart`
   - D6, ARCHITECTURE §9.
   - Accept: for all 37 pockets × 20 random starts, `ballAngle(1) − rotorAngle(1) ≡ pocketAngle (mod 2π)` within 1e-9; the ball path is continuous (no step > 0.2 rad per 1/240 s); ≥ 4 ball revolutions before capture; `resume` and `reducedMotion` land the same way; pure Dart, no Flutter imports.
