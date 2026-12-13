@@ -176,7 +176,8 @@ void main() {
       expect(b.state.balance, expected);
 
       final c = await _open(backing, seedStart: 900);
-      expect(c.state.phase, Phase.settled);
+      // Already paid: reopening moves on to the next round, never pays again.
+      expect(c.state.phase, Phase.betting);
       expect(c.needsResume, isFalse);
       expect(c.state.balance, expected);
       await c.finishSpin();
@@ -276,6 +277,20 @@ void main() {
     await c.init();
     expect(c.ready, isTrue);
     expect(c.state.table.isEmpty, isTrue);
+  });
+
+  test('a game closed on the result screen reopens ready to bet', () async {
+    final backing = MemoryBacking();
+    final a = await _open(backing);
+    a.place(BetSpot.straight(17));
+    await a.spin();
+    await a.finishSpin();
+    final balance = a.state.balance;
+    final b = await _open(backing, seedStart: 900);
+    expect(b.state.phase, Phase.betting);
+    expect(b.state.balance, balance);
+    expect(b.state.lastBets, isNotEmpty);
+    expect(b.needsResume, isFalse);
   });
 
   test('unreadable data is set aside under the corrupt slot (R4)', () async {
@@ -396,5 +411,19 @@ void main() {
     final c = await _open(MemoryBacking());
     expect(c.setClientSeed('  ok  '), isTrue);
     expect(c.state.fairness.clientSeed, 'ok');
+  });
+
+  test('an unaffordable chip is not selected and says why', () async {
+    final c = await _open(MemoryBacking());
+    c.selectChip(1000);
+    for (var n = 0; n < 9; n++) {
+      c.place(BetSpot.straight(n));
+    }
+    c.selectChip(500);
+    c.place(BetSpot.straight(20)); // 500 left
+    expect(c.selectedChip, 500);
+    c.selectChip(1000);
+    expect(c.selectedChip, 500);
+    expect(c.message, 'Not enough chips. You have 500 available.');
   });
 }

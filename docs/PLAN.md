@@ -117,7 +117,7 @@ All under `app/`. ARCHITECTURE §10–11.
   - Files: `lib/wheel/spin_plan.dart` · test: `test/spin_plan_test.dart`
   - D6, ARCHITECTURE §9.
   - Accept: for all 37 pockets × 20 random starts, `ballAngle(1) − rotorAngle(1) ≡ pocketAngle (mod 2π)` within 1e-9; the ball path is continuous (no step > 0.2 rad per 1/240 s); ≥ 4 ball revolutions before capture; `resume` and `reducedMotion` land the same way; pure Dart, no Flutter imports.
-- [ ] **A4. Table grid + touch**. Depends on A1, A2.
+- [x] **A4. Table grid + touch**. Depends on A1, A2.
   - Files: `lib/table/table_geometry.dart`, `lib/table/table_layout.dart` · test: `test/table_layout_test.dart`
   - D5, ARCHITECTURE §8 and the §10 wireframe.
   - Accept:
@@ -126,10 +126,10 @@ All under `app/`. ARCHITECTURE §10–11.
     - Chip stacks render per spot with the amount.
     - Taps do nothing when the phase isn't betting.
     - Widget test: a tap at the centre of 17 places straight 17, and a drag from 17 to the 17/20 line places split 17/20.
-- [ ] **A5. Chips + actions**. Depends on A4.
+- [x] **A5. Chips + actions**. Depends on A4.
   - Files: `lib/table/chip_selector.dart`, `lib/table/action_bar.dart`
   - Accept: 5 chips, 44 pt minimum, a selected ring, labels with contrast per §11 (chip 50 uses ink); Undo, Clear, Double and Rebet are disabled when not possible and show the controller's message when refused; the Spin button is chalk, 56 pt, and disabled on an empty table.
-- [ ] **A6. Table screen**. Depends on A5.
+- [x] **A6. Table screen**. Depends on A5.
   - Files: `lib/table/table_screen.dart`, `lib/table/result_strip.dart`, `lib/main.dart`
   - Accept:
     - Matches the §10 wireframe in portrait on the iPhone 16 Pro simulator and a 375 pt-wide Chrome window, with no overflow at 1.3× text.
@@ -144,7 +144,7 @@ Send Chirag iPhone 16 Pro simulator screenshots (plus one from Chrome) of the pl
 
 ## Phase 3: Wheel, fairness and polish
 
-- [ ] **A7. 3D wheel**. Depends on A3, CP3.
+- [x] **A7. 3D wheel**. Depends on A3, CP3.
   - Files: `lib/wheel/wheel_painter.dart`, `lib/wheel/wheel_sheet.dart`
   - D6, ARCHITECTURE §9.
   - Accept: the layered painter (bowl, cached rotor `ui.Picture`, cone, ball with shadow) under a perspective tilt; pocket numbers readable on the near side; the sheet is non-dismissible while spinning, plays the `SpinPlan`, calls `finishSpin`, then shows the result; 60 fps in profile mode on the iPhone 16 Pro simulator and Chrome (DevTools frame chart screenshot); reviewed visually against Apple's HIG before commit.
@@ -152,18 +152,18 @@ Send Chirag iPhone 16 Pro simulator screenshots (plus one from Chrome) of the pl
   - Files: `lib/main.dart` (resume hook), `lib/wheel/wheel_sheet.dart` (resume mode) · test: `test/restart_widget_test.dart`
   - SPEC: "App killed mid-spin".
   - Accept: launching with a stored locked state opens the wheel sheet in resume mode and settles once; widget test: lock, dispose the tree, rebuild with the same store, and there's exactly one settlement with the same pocket and the balance correct; manual: kill the app on the iPhone 16 Pro simulator mid-spin and reopen (recorded for the demo).
-- [ ] **A9. Fairness + verify** ∥ A10. Depends on CP3.
+- [x] **A9. Fairness + verify** ∥ A10. Depends on CP3.
   - Files: `lib/fairness/fairness_sheet.dart`, `lib/fairness/verify_screen.dart`
   - SPEC: "Fairness scheme". D7.
   - Accept: shows the current commitment (full, copyable), the client seed editor (betting only, 1–64 printable characters), the nonce and the honesty note word for word; the last 20 rounds list; Verify recomputes on device with `FairRng.verify` and shows hash ✓ and pocket ✓; a "Copy as CLI command" button.
-- [ ] **A10. Intro + rules** ∥ A9. Depends on CP3.
+- [x] **A10. Intro + rules** ∥ A9. Depends on CP3.
   - Files: `lib/info/intro_screen.dart`, `lib/info/rules_sheet.dart`, `lib/app.dart`
   - Accept: the intro shows once (flag in prefs) with the disclaimer word for word; the rules sheet has the payout table from `BetSpot` (not hard-coded numbers), the La Partage toggle (betting only), the "history only, every spin is independent" note and the disclaimer; `app.dart` holds the `MaterialApp` and the intro gate.
 - [ ] **A11. Feel and access**. Depends on A8, A9, A10.
   - Files: `lib/table/table_layout.dart`, `lib/wheel/wheel_sheet.dart`, `lib/table/table_screen.dart`
   - ARCHITECTURE §11 motion and haptics.
   - Accept: haptics as specified (rate-limited tick); reduced motion uses `SpinPlan.reducedMotion` and skips the count-up; Semantics labels on every cell ("17, black, 100 on it"), spot and button; long press shows the payout preview without placing; the win count-up and single pulse.
-- [ ] **A12. README**
+- [x] **A12. README**
   - Files: `README.md`
   - Accept: what it is, the disclaimer, how to run on each platform, how the fairness proof works and how to verify with the CLI, an engine API overview, the architecture diagram, and how to run the tests (`-x slow`).
 

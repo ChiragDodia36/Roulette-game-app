@@ -74,7 +74,9 @@ final class GameController extends ChangeNotifier {
       _state = GameState.initial(_seeds);
       await _save(_state, 'Couldn\'t save your game.');
     } else {
-      _state = loaded;
+      // A settled round was already paid; closing before "Next round"
+      // just continues to the next round (its result is in the history).
+      _state = loaded.phase == Phase.settled ? loaded.nextRound() : loaded;
       _needsResume = loaded.phase == Phase.locked;
     }
     _fixChip();
@@ -85,6 +87,10 @@ final class GameController extends ChangeNotifier {
   /// Picks the chip for the next bets. Ignores values not in [chipValues].
   void selectChip(int value) {
     if (!chipValues.contains(value)) return;
+    if (!canAfford(value)) {
+      _say('Not enough chips. You have ${_n(_state.available)} available.');
+      return;
+    }
     _chip = value;
     notifyListeners();
   }
