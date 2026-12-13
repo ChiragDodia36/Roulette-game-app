@@ -140,6 +140,8 @@ One line per finding we chose not to fix.
 - **S1, `DEVELOPMENT_TEAM` pinned in `project.pbxproj`** (minor): Chirag is the only developer and needs his team for device builds. Simulator and web builds don't use it. Contributors change it locally in Xcode.
 - **E8, rename the restart test as an engine snapshot test** (minor): PLAN names it the restart test; the app-level kill and reopen test is A8.
 - **E9, allow an empty `--client-seed` in the verify CLI** (minor): the game only produces 1 to 64 character seeds, so an empty value means a broken copy and is reported as bad usage.
+- **A2, make the cross-tab revision check atomic** (major): preferences and localStorage have no compare-and-set. The check refuses any tab that saw an older revision; only two tabs saving in the same few milliseconds could both pass, which a single player can't realistically do.
+- **A2, wait for a durable disk acknowledgement before spinning** (major): `SharedPreferencesAsync` writes through `cfprefsd` on iOS (survives an app crash), DataStore on Android (completes after the disk write) and synchronous localStorage on web. The remaining gap is power loss mid-write, which no app-level change closes.
 
 ## D15. Real-world robustness
 
