@@ -11,9 +11,11 @@ services:
     dockerfilePath: ./server/Dockerfile
     dockerContext: .
     autoDeployTrigger: "off"
-    # Used by Render during deploys only. UptimeRobot pings /healthz, which
-    # never touches the database, so the Neon compute can suspend.
-    healthCheckPath: /readyz
+    # Render polls this path all the time, not just during deploys, so it
+    # must not touch the database: /readyz would keep Neon from suspending.
+    # A bad DATABASE_URL still fails the deploy: the server runs migrations
+    # before it listens, so /healthz never comes up.
+    healthCheckPath: /healthz
     envVars:
       - key: DATABASE_URL
         sync: false
@@ -23,3 +25,7 @@ services:
         value: https://tableside-roulette.vercel.app
       - key: APP_VERSION
         value: 0.1.0
+      # Render sits behind Cloudflare, which sets this header and rejects
+      # requests that try to forge it.
+      - key: CLIENT_IP_SOURCE
+        value: header:cf-connecting-ip
