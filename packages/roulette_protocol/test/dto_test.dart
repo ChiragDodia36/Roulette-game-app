@@ -308,6 +308,45 @@ void main() {
         {'spot': 'straight:1', 'amount': 2},
       ],
     ]);
+    test('control characters and lone surrogates are rejected', () {
+      final bad = [
+        'a\u0000b',
+        '\u0000',
+        'a\tb',
+        'a\nb',
+        'a\rb',
+        'a\u001fb',
+        'a\u007fb',
+        'a\ud800b',
+        '\ud83d',
+        'x\udc00',
+        '\ude00\ud83d', // reversed pair
+      ];
+      for (final b in bad) {
+        expect(
+          () => RoundRequest.fromJson(clone(v)..['clientSeed'] = b),
+          throwsFormatException,
+          reason: b.codeUnits.toString(),
+        );
+        expect(
+          () => ClientSeedRequest.fromJson({'clientSeed': b}),
+          throwsFormatException,
+        );
+      }
+    });
+    test('emoji, RTL and combining marks stay accepted', () {
+      for (final ok in [
+        '🍀',
+        'שלום',
+        'مرحبا',
+        'e\u0301',
+        'lucky seven',
+        '\u{1F468}\u200D\u{1F469}',
+      ]) {
+        expect(ClientSeedRequest.fromJson({'clientSeed': ok}).clientSeed, ok);
+        RoundRequest.fromJson(clone(v)..['clientSeed'] = ok);
+      }
+    });
     test('rune counting: 64 emoji ok, 65 not; trimmed required', () {
       RoundRequest.fromJson(clone(v)..['clientSeed'] = '🍀' * 64);
       RoundRequest.fromJson(clone(v)..['clientSeed'] = 'a');

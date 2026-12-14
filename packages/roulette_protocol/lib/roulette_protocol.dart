@@ -16,6 +16,7 @@ export 'src/dtos.dart'
         HistoryPage,
         StatsResponse,
         ClientSeedRequest,
+        RecoverRequest,
         TopupRequest,
         TopupResponse;
 export 'src/verify.dart' show RoundVerification, verifyRound;

@@ -1,0 +1,25 @@
+# Render Blueprint for the Tableside game server (free plan).
+# Region: oregon. Create the Neon project in the matching region, AWS
+# us-west-2 (Oregon), so database round trips stay in one metro area.
+# Deploys come from CI (deploy hook), never from a push, so autoDeploy is off.
+services:
+  - type: web
+    name: tableside-server
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    # Used by Render during deploys only. UptimeRobot pings /healthz, which
+    # never touches the database, so the Neon compute can suspend.
+    healthCheckPath: /readyz
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SEED_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: https://tableside-roulette.vercel.app
+      - key: APP_VERSION
+        value: 0.1.0

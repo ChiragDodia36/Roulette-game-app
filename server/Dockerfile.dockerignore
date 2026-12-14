@@ -1,0 +1,13 @@
+# Build context hygiene: only the server and the packages it needs are copied
+# by name, but keep everything else out of the context entirely.
+*
+!pubspec.yaml
+!pubspec.lock
+!packages/roulette_engine/**
+!packages/roulette_protocol/**
+!server/**
+**/.dart_tool
+**/build
+**/.git
+**/.env*
+**/*.md

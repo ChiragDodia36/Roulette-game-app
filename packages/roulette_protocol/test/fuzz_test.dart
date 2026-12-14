@@ -24,7 +24,10 @@ final Map<String, Parser> parsers = {
 };
 
 Object? randomValue(Random rng) {
-  switch (rng.nextInt(14)) {
+  switch (rng.nextInt(15)) {
+    case 14:
+      const evil = ['\u0000', '\t', '\n', '\ud800', '\udc00', '\u007f'];
+      return 'a${evil[rng.nextInt(evil.length)]}b';
     case 0:
       return null;
     case 1:
@@ -168,6 +171,26 @@ void main() {
         if (v is Map) continue;
         expect(() => p(v), throwsFormatException);
       }
+    }
+  });
+  test('seed fields reject injected control and surrogate characters', () {
+    final rng = Random(99);
+    const evil = ['\u0000', '\t', '\n', '\ud800', '\udc00', '\u001f'];
+    for (var i = 0; i < 300; i++) {
+      final seed =
+          'ab${evil[rng.nextInt(evil.length)]}${'z' * rng.nextInt(10)}';
+      expect(
+        () => ClientSeedRequest.fromJson({'clientSeed': seed}),
+        throwsFormatException,
+      );
+      expect(
+        () => RoundRequest.fromJson(
+          (jsonDecode(jsonEncode(valid['RoundRequest']))
+                as Map<String, Object?>)
+            ..['clientSeed'] = seed,
+        ),
+        throwsFormatException,
+      );
     }
   });
 }

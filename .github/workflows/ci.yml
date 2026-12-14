@@ -41,3 +41,51 @@ jobs:
       - name: Web build
         working-directory: app
         run: flutter build web --release
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: tableside-local
+          POSTGRES_DB: tableside_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      REQUIRE_TEST_DB: '1'
+      TEST_DATABASE_URL: postgres://postgres:tableside-local@127.0.0.1:55432/tableside_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.9
+          channel: stable
+          cache: true
+      - name: Get packages
+        run: flutter pub get
+      - name: Server tests
+        working-directory: server
+        run: dart test
+
+  deploy-server:
+    needs: [test, server]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+    steps:
+      - name: Trigger Render deploy
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "::notice::RENDER_DEPLOY_HOOK is not set; skipping server deploy."
+          else
+            curl -fsS -X POST "$RENDER_DEPLOY_HOOK&ref=$GITHUB_SHA" > /dev/null
+          fi

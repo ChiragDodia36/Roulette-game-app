@@ -1,0 +1,63 @@
+name: Nightly
+
+# Retention, dormant cleanup, fairness chi-square and ledger check against
+# the production database. Needs the repository secret NEON_DATABASE_URL;
+# without it the run is skipped. A failure opens an issue with job names and
+# counts only.
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check secret
+        id: gate
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::notice::NEON_DATABASE_URL is not set; skipping nightly jobs."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - uses: dart-lang/setup-dart@v1
+        if: steps.gate.outputs.run == 'true'
+      - name: Get packages
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          sed -i '/^  - app$/d' pubspec.yaml
+          dart pub get
+      - name: Run jobs
+        if: steps.gate.outputs.run == 'true'
+        run: dart run server/bin/nightly.dart all | tee nightly.log
+        shell: bash
+      - name: Open issue on failure
+        if: failure() && steps.gate.outputs.run == 'true'
+        run: |
+          {
+            echo "The nightly run failed. Job output (names and counts only):"
+            echo
+            echo '```'
+            cat nightly.log 2>/dev/null || echo "no job output (see the run log)"
+            echo '```'
+            echo
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > body.md
+          gh issue create --title "Nightly jobs failed $(date -u +%F)" --body-file body.md

@@ -660,6 +660,31 @@ final class ClientSeedRequest {
   int get hashCode => clientSeed.hashCode;
 }
 
+/// Request body of `POST /v1/devices/recover`.
+final class RecoverRequest {
+  /// Creates the DTO.
+  const RecoverRequest({required this.phrase});
+
+  /// The recovery phrase as typed, at most 256 characters. Normalising and
+  /// checking the words is the server's job.
+  final String phrase;
+
+  /// Plain JSON data.
+  Map<String, Object?> toJson() => {'phrase': phrase};
+
+  /// Parses [json]; throws [FormatException] on any invalid input.
+  static RecoverRequest fromJson(Object? json) => RecoverRequest(
+    phrase: JsonReader(json, 'RecoverRequest').string('phrase'),
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is RecoverRequest && other.phrase == phrase;
+
+  @override
+  int get hashCode => phrase.hashCode;
+}
+
 /// Request body of `POST /v1/topup`.
 final class TopupRequest {
   /// Creates the DTO.

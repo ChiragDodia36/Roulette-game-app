@@ -5,4 +5,5 @@ environment:
 workspace:
   - packages/roulette_engine
   - packages/roulette_protocol
+  - server
   - app

@@ -99,9 +99,32 @@ final class JsonReader {
     final v = _required(key);
     if (v is! String) throw _bad(key, 'must be a string');
     if (v != v.trim()) throw _bad(key, 'must not have surrounding whitespace');
+    _checkSeedChars(key, v);
     final runes = v.runes.length;
     if (runes < 1 || runes > 64) throw _bad(key, 'must be 1..64 characters');
     return v;
+  }
+
+  // Rejects C0 controls (including tab and newline), DEL, and unpaired
+  // UTF-16 surrogates, which cannot be stored as UTF-8 text or jsonb.
+  void _checkSeedChars(String key, String v) {
+    final u = v.codeUnits;
+    for (var i = 0; i < u.length; i++) {
+      final c = u[i];
+      if (c < 0x20 || c == 0x7f) {
+        throw _bad(key, 'must not contain control characters');
+      }
+      if (c >= 0xD800 && c <= 0xDBFF) {
+        if (i + 1 < u.length && u[i + 1] >= 0xDC00 && u[i + 1] <= 0xDFFF) {
+          i++;
+          continue;
+        }
+        throw _bad(key, 'must not contain unpaired surrogates');
+      }
+      if (c >= 0xDC00 && c <= 0xDFFF) {
+        throw _bad(key, 'must not contain unpaired surrogates');
+      }
+    }
   }
 
   /// A list with [minLength]..[maxLength] entries; each is parsed by [parse]
