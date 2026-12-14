@@ -4,9 +4,8 @@ import '../theme/tokens.dart';
 
 /// The disclaimer shown on the intro and in the rules, word for word.
 const String disclaimerText =
-    'Unofficial prototype built from public information. '
-    'Not affiliated with Offsuit. '
-    'For entertainment only, no real money, no prizes.';
+    'Tableside is a free roulette simulation for entertainment. '
+    'Play chips only: no real money, no prizes, nothing to buy.';
 
 /// First-run screen: what the app is, its promises and the disclaimer.
 ///

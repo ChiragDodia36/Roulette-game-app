@@ -104,7 +104,7 @@ class _RouletteAppState extends State<RouletteApp> {
       ),
     };
     return MaterialApp(
-      title: 'Roulette (prototype)',
+      title: 'Tableside Roulette',
       theme: _theme,
       debugShowCheckedModeBanner: false,
       home: AnimatedSwitcher(

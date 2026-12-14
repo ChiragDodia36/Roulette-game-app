@@ -69,7 +69,7 @@ final class TableLimits {
   /// Largest total on the table.
   final int maxTable;
 
-  /// The prototype's limits.
+  /// The standard table limits.
   static const TableLimits standard = TableLimits(
     minChip: 10,
     maxInsideSpot: 5000,

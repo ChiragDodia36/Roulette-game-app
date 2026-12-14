@@ -240,9 +240,9 @@ class _FairnessBodyState extends State<_FairnessBody> {
                 ),
                 const SizedBox(height: Space.s),
                 Text(
-                  'On this offline prototype the device makes the server '
-                  'seed, so this shows how the proof works. In production '
-                  'the server would hold the seed.',
+                  'Right now Tableside runs on your device, so the device '
+                  'also makes the server seed. The code is open source, so '
+                  'you can check exactly how every spin is made.',
                   style: TypeScale.caption.copyWith(color: t.text2),
                 ),
               ],

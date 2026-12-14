@@ -1,12 +1,15 @@
 {
-    "name": "Roulette (prototype)",
-    "short_name": "Roulette",
-    "start_url": ".",
+    "name": "Tableside Roulette",
+    "short_name": "Tableside",
+    "id": "/",
+    "start_url": "/",
+    "scope": "/",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "Unofficial roulette prototype. For entertainment only.",
+    "background_color": "#000000",
+    "theme_color": "#000000",
+    "description": "Free European roulette you can check. Play chips only: no real money, no prizes, nothing to buy.",
     "orientation": "portrait-primary",
+    "categories": ["games", "entertainment"],
     "prefer_related_applications": false,
     "icons": [
         {

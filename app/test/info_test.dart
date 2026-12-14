@@ -10,9 +10,8 @@ import 'package:roulette_app/theme/app_theme.dart';
 // Written from docs/ARCHITECTURE.md sections 10 and 11 and docs/PLAN.md A10.
 
 const _disclaimer =
-    'Unofficial prototype built from public information. '
-    'Not affiliated with Offsuit. '
-    'For entertainment only, no real money, no prizes.';
+    'Tableside is a free roulette simulation for entertainment. '
+    'Play chips only: no real money, no prizes, nothing to buy.';
 
 /// Deterministic seeds: each call returns 32 bytes derived from a counter.
 List<int> _seeds() {

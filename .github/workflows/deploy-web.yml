@@ -1,0 +1,49 @@
+name: Deploy web
+
+# Builds the Flutter web app and publishes it to Vercel (Hobby plan).
+# Needs three repository secrets: VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID.
+# Until they exist this workflow skips the deploy step instead of failing.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.9
+          channel: stable
+          cache: true
+      - name: Get packages
+        run: flutter pub get
+      - name: Test
+        run: |
+          (cd packages/roulette_engine && dart test)
+          (cd app && flutter test)
+      - name: Build web
+        working-directory: app
+        run: flutter build web --release
+      - name: Deploy to Vercel
+        if: env.VERCEL_TOKEN != ''
+        working-directory: app/build/web
+        run: npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
+      - name: Deploy skipped
+        if: env.VERCEL_TOKEN == ''
+        run: echo "VERCEL_TOKEN is not set; skipping deploy."
