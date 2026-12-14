@@ -60,9 +60,9 @@ final class PrefsSettingsStore implements SettingsStore {
     // The gate flag goes first: a partial failure still shows the gate.
     await _p.remove(_ageKey);
     await _p.remove(_autoKey);
-    await _p.remove(
-      'roulette.betCoachSeen',
-    ); // a fresh start shows the tip again
+    // A fresh start shows the first-use tips again.
+    await _p.remove('roulette.betCoachSeen');
+    await _p.remove('tableside.installHintSeen');
   }
 }
 

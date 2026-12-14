@@ -14,6 +14,10 @@ const _apiUrl = String.fromEnvironment('API_URL');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    final text = await rootBundle.loadString('assets/fonts/Roboto_LICENSE.txt');
+    yield LicenseEntryWithLineBreaks(const ['Roboto'], text);
+  });
   if (!kIsWeb) {
     await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   }

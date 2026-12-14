@@ -13,6 +13,9 @@ import '../settings/settings_sheet.dart';
 import '../settings/settings_store.dart';
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
+import '../web/install_hint.dart'
+    if (dart.library.js_interop) '../web/install_hint_web.dart'
+    as hint;
 import '../wheel/wheel_sheet.dart';
 import 'action_bar.dart';
 import 'chip_selector.dart';
@@ -32,6 +35,9 @@ class TableScreen extends StatefulWidget {
     this.writeCoachSeen,
     this.clock,
     this.settings,
+    this.installHintEligible,
+    this.readInstallHintSeen,
+    this.writeInstallHintSeen,
   });
 
   /// Where the auto-spin choice lives. Defaults to the root app's store.
@@ -49,6 +55,18 @@ class TableScreen extends StatefulWidget {
   final Future<void> Function()? writeCoachSeen;
 
   static const _coachKey = 'roulette.betCoachSeen';
+  static const _hintKey = 'tableside.installHintSeen';
+
+  /// Whether the Add to Home Screen hint applies here (iOS Safari tab). Defaults
+  /// to the browser check; false outside the web build.
+  final bool Function()? installHintEligible;
+
+  /// Reads whether the install hint was dismissed. Defaults to preferences; a
+  /// failed read hides the hint.
+  final Future<bool> Function()? readInstallHintSeen;
+
+  /// Records that the install hint was dismissed (defaults to preferences).
+  final Future<void> Function()? writeInstallHintSeen;
 
   /// The game this screen shows and drives.
   final GameController controller;
@@ -107,6 +125,9 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   /// The first-use bet tips card.
   bool _coachVisible = false;
 
+  /// The Add to Home Screen hint. Never shows while the bet tips do.
+  bool _hintDue = false;
+
   /// Anchors for the history panel and the toast.
   final LayerLink _capsuleLink = LayerLink();
   final LayerLink _tableLink = LayerLink();
@@ -159,7 +180,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     _seenSettlement = _c.state.lastSettlement;
     _c.addListener(_onChange);
     WidgetsBinding.instance.addPostFrameCallback((_) => _onChange());
-    _loadCoach();
+    _loadCoach().whenComplete(_loadHint);
   }
 
   Future<void> _loadCoach() async {
@@ -178,6 +199,32 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         _c.state.table.total == 0 &&
         _c.state.history.isEmpty) {
       setState(() => _coachVisible = true);
+    }
+  }
+
+  Future<void> _loadHint() async {
+    final eligible = widget.installHintEligible ?? hint.installHintEligible;
+    if (!mounted || !eligible()) return;
+    var seen = true;
+    try {
+      seen =
+          await (widget.readInstallHintSeen?.call() ??
+              SharedPreferencesAsync()
+                  .getBool(TableScreen._hintKey)
+                  .then((v) => v ?? false));
+    } on Object {
+      seen = true;
+    }
+    if (mounted && !seen) setState(() => _hintDue = true);
+  }
+
+  Future<void> _dismissHint() async {
+    setState(() => _hintDue = false);
+    try {
+      await (widget.writeInstallHintSeen?.call() ??
+          SharedPreferencesAsync().setBool(TableScreen._hintKey, true));
+    } on Object {
+      // Not saved: the hint may show once more next launch.
     }
   }
 
@@ -575,6 +622,8 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            if (_hintDue && !_coachVisible)
+                              _InstallHint(onDismiss: _dismissHint),
                             ChipSelector(controller: _c),
                             ActionBar(
                               controller: _c,
@@ -760,6 +809,47 @@ class _CoachCard extends StatelessWidget {
               child: const Text('Got it'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Quiet card above the chips: how to install the game from iOS Safari.
+class _InstallHint extends StatelessWidget {
+  const _InstallHint({required this.onDismiss});
+
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.s),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: t.cardRaised,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(left: Space.l),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Add Tableside to your Home Screen: tap Share, then Add to '
+                  'Home Screen.',
+                  style: TypeScale.caption.copyWith(color: t.text),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Dismiss',
+                onPressed: onDismiss,
+                icon: Icon(Icons.close, size: 18, color: t.text2),
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              ),
+            ],
+          ),
         ),
       ),
     );

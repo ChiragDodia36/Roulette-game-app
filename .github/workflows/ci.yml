@@ -40,7 +40,7 @@ jobs:
         run: flutter test
       - name: Web build
         working-directory: app
-        run: flutter build web --release
+        run: flutter build web --release --no-web-resources-cdn
 
   server:
     runs-on: ubuntu-latest

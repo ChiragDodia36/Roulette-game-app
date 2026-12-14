@@ -7,6 +7,7 @@ ThemeData appTheme() {
   final t = RouletteTokens.dark;
   return ThemeData(
     useMaterial3: true,
+    fontFamily: 'Roboto', // bundled in assets/fonts, so it works offline
     brightness: Brightness.dark,
     colorScheme: ColorScheme.dark(
       surface: t.surface,

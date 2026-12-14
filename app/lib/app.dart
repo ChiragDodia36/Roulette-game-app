@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -34,6 +35,36 @@ class AppSession extends InheritedWidget {
   @override
   bool updateShouldNotify(AppSession old) =>
       settings != old.settings || reset != old.reset;
+}
+
+/// The widest the game gets, in logical pixels. Wider windows (iPad, desktop)
+/// show a centred column with black margins.
+const double maxColumnWidth = 480;
+
+/// Centres [child] in a column of at most [maxColumnWidth]. Because it sits
+/// above the navigator, sheets and dialogs share the column too.
+class _Column extends StatelessWidget {
+  const _Column({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final width = math.min(mq.size.width, maxColumnWidth);
+    return ColoredBox(
+      color: RouletteTokens.dark.bg,
+      child: Center(
+        child: SizedBox(
+          width: width,
+          child: MediaQuery(
+            data: mq.copyWith(size: Size(width, mq.size.height)),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Root widget: theme, 18+ gate, then [home].
@@ -181,6 +212,7 @@ class _RouletteAppState extends State<RouletteApp> {
         title: 'Tableside Roulette',
         theme: _theme,
         debugShowCheckedModeBanner: false,
+        builder: (context, child) => _Column(child: child!),
         home: AnimatedSwitcher(
           duration: const Duration(milliseconds: 250),
           child: screen,

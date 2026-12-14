@@ -59,6 +59,25 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # Bundled so text renders offline: without it the web build fetches Roboto
+  # from a CDN that the offline cache can't hold.
+  assets:
+    - assets/fonts/Roboto_LICENSE.txt
+
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto-Thin.ttf
+          weight: 100
+        - asset: assets/fonts/Roboto-Light.ttf
+          weight: 300
+        - asset: assets/fonts/Roboto-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Roboto-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Roboto-Bold.ttf
+          weight: 700
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg
