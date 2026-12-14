@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:roulette_app/state/game_controller.dart';
 import 'package:roulette_app/state/game_store.dart';
 import 'package:roulette_app/table/result_strip.dart';
+import 'package:roulette_app/table/table_layout.dart';
 import 'package:roulette_app/table/table_screen.dart';
 import 'package:roulette_app/theme/app_theme.dart';
 import 'package:roulette_engine/roulette_engine.dart';
@@ -15,13 +16,19 @@ SeedSource _seeds() {
   };
 }
 
-Widget _app(GameController c) => MaterialApp(
+/// Test-clock time source for the countdown (Stopwatch ignores fake time).
+Duration Function() _clockOf(WidgetTester tester) {
+  final origin = tester.binding.clock.now();
+  return () => tester.binding.clock.now().difference(origin);
+}
+
+Widget _app(GameController c, [Duration Function()? clock]) => MaterialApp(
   theme: appTheme(),
   builder: (context, child) => MediaQuery(
     data: MediaQuery.of(context).copyWith(disableAnimations: true),
     child: child!,
   ),
-  home: TableScreen(controller: c),
+  home: TableScreen(controller: c, clock: clock),
 );
 
 void _size(WidgetTester tester, double w, double h) {
@@ -48,7 +55,7 @@ void main() {
     await c.init();
     await tester.pumpWidget(_app(c));
 
-    expect(find.text('10,000'), findsOneWidget);
+    expect(find.bySemanticsLabel('Balance 10,000'), findsOneWidget);
     for (final v in ['10', '50', '100', '500', '1K']) {
       expect(find.text(v), findsWidgets);
     }
@@ -58,7 +65,7 @@ void main() {
     await tester.pump();
     expect(find.textContaining('on the table'), findsOneWidget);
 
-    await tester.tap(find.text('Spin'));
+    await tester.tap(find.textContaining('Spin ·'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Spinning…'), findsWidgets);
@@ -70,6 +77,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(c.state.history, hasLength(1));
+    await tester.tap(find.byType(RoundCapsule));
+    await tester.pump(const Duration(milliseconds: 400));
     expect(
       tester.widget<ResultStrip>(find.byType(ResultStrip)).history,
       c.state.history,
@@ -145,6 +154,251 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('countdown starts on the first chip and auto-spins at zero', (
+    tester,
+  ) async {
+    _size(tester, 390, 844);
+    final c = GameController(MemoryGameStore(), seeds: _seeds());
+    addTearDown(c.dispose);
+    await c.init();
+    await tester.pumpWidget(_app(c, _clockOf(tester)));
+    expect(find.text('Place a bet to spin'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('cell-17')));
+    await tester.pump();
+    expect(find.text('Spin · 20s'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cell-18')));
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('Spin · 15s'), findsOneWidget); // no reset on more chips
+    expect(c.state.phase, Phase.betting);
+
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump();
+    expect(c.state.phase, isNot(Phase.betting));
+
+    await _finishSpin(tester);
+    expect(find.text('Next round'), findsOneWidget);
+    await tester.tap(find.text('Next round'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Place a bet to spin'), findsOneWidget); // idle again
+  });
+
+  testWidgets('clearing the table cancels the countdown', (tester) async {
+    _size(tester, 390, 844);
+    final c = GameController(MemoryGameStore(), seeds: _seeds());
+    addTearDown(c.dispose);
+    await c.init();
+    await tester.pumpWidget(_app(c, _clockOf(tester)));
+    await tester.tap(find.byKey(const Key('cell-17')));
+    await tester.pump(const Duration(seconds: 3));
+    c.clear();
+    await tester.pump();
+    expect(find.text('Place a bet to spin'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 20));
+    expect(c.state.phase, Phase.betting);
+  });
+
+  testWidgets('refusal toast never blocks the Spin button', (tester) async {
+    _size(tester, 390, 844);
+    final c = GameController(MemoryGameStore(), seeds: _seeds());
+    addTearDown(c.dispose);
+    await c.init();
+    await tester.pumpWidget(_app(c));
+    await tester.tap(find.byKey(const Key('cell-17')));
+    await tester.pump();
+    c.selectChip(GameController.chipValues.last);
+    for (var i = 0; i < 12 && c.message == null; i++) {
+      c.place(BetSpot.straight(17));
+    }
+    await tester.pump();
+    expect(c.message, isNotNull);
+    expect(find.text(c.message!), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.tap(find.textContaining('Spin ·'));
+    await tester.pump();
+    expect(c.busy || c.state.phase != Phase.betting, isTrue);
+    await _finishSpin(tester);
+  });
+
+  testWidgets('every chip value renders on the table, reduced motion', (
+    tester,
+  ) async {
+    _size(tester, 390, 844);
+    final c = GameController(MemoryGameStore(), seeds: _seeds());
+    addTearDown(c.dispose);
+    await c.init();
+    await tester.pumpWidget(_app(c));
+    var n = 1;
+    for (final v in GameController.chipValues) {
+      c.selectChip(v);
+      c.place(BetSpot.straight(n));
+      c.place(BetSpot.straight(n++)); // second chip draws the stacked disc
+    }
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('on the table'), findsOneWidget);
+  });
+
+  testWidgets('chip drop and spin shimmer run with animations on', (
+    tester,
+  ) async {
+    _size(tester, 390, 844);
+    final c = GameController(MemoryGameStore(), seeds: _seeds());
+    addTearDown(c.dispose);
+    await c.init();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme(),
+        home: TableScreen(controller: c),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('cell-17')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 3));
+    expect(tester.takeException(), isNull);
+    c.clear();
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('balance rolls mid-animation without exceptions', (tester) async {
+    _size(tester, 390, 844);
+    final c = GameController(MemoryGameStore(), seeds: _seeds());
+    addTearDown(c.dispose);
+    await c.init();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme(),
+        home: TableScreen(controller: c),
+      ),
+    );
+    c.place(BetSpot.straight(17));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.runAsync(c.spin); // debits the stake, so the balance rolls
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('countdown holds while a finger is on the table', (tester) async {
+    _size(tester, 390, 844);
+    final c = GameController(MemoryGameStore(), seeds: _seeds());
+    addTearDown(c.dispose);
+    await c.init();
+    await tester.pumpWidget(_app(c, _clockOf(tester)));
+    await tester.tap(find.byKey(const Key('cell-17')));
+    await tester.pump();
+    final g = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('cell-5'))),
+    );
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('Spin · 20s'), findsOneWidget);
+    await g.up();
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('Spin · 15s'), findsOneWidget);
+    c.clear();
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('chip labels round: 6,170 reads 6.2K', (tester) async {
+    _size(tester, 390, 844);
+    final c = GameController(MemoryGameStore(), seeds: _seeds());
+    addTearDown(c.dispose);
+    await c.init();
+    await tester.pumpWidget(_app(c));
+    final red = BetSpot.even(BetKind.red);
+    c.selectChip(1000);
+    for (var i = 0; i < 6; i++) {
+      c.place(red);
+    }
+    c.selectChip(100);
+    c.place(red);
+    c.selectChip(10);
+    for (var i = 0; i < 7; i++) {
+      c.place(red);
+    }
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('6.2K'), findsOneWidget);
+    c.clear();
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('bet tips show once, dismiss with Got it and are remembered', (
+    tester,
+  ) async {
+    _size(tester, 390, 844);
+    final c = GameController(MemoryGameStore(), seeds: _seeds());
+    addTearDown(c.dispose);
+    await c.init();
+    var written = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: TableScreen(
+          controller: c,
+          readCoachSeen: () async => false,
+          writeCoachSeen: () async => written++,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('Tap the line between numbers'), findsOneWidget);
+    await tester.tap(find.text('Got it'));
+    await tester.pump();
+    expect(find.text('Got it'), findsNothing);
+    expect(written, 1);
+  });
+
+  testWidgets('the results panel overlays the table instead of moving it', (
+    tester,
+  ) async {
+    _size(tester, 390, 844);
+    final c = GameController(MemoryGameStore(), seeds: _seeds());
+    addTearDown(c.dispose);
+    await c.init();
+    c.place(BetSpot.straight(17));
+    await tester.runAsync(c.spin);
+    await tester.runAsync(c.finishSpin);
+    c.nextRound();
+    await tester.pumpWidget(_app(c));
+    await tester.pump(const Duration(milliseconds: 400));
+    final before = tester.getTopLeft(find.byType(TableLayout));
+    await tester.tap(find.byType(RoundCapsule));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(ResultStrip), findsOneWidget);
+    expect(tester.getTopLeft(find.byType(TableLayout)), before);
+    await tester.tapAt(const Offset(200, 760));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(ResultStrip), findsNothing);
+  });
+
+  testWidgets('bet tips stay hidden for a player with history', (tester) async {
+    _size(tester, 390, 844);
+    final c = GameController(MemoryGameStore(), seeds: _seeds());
+    addTearDown(c.dispose);
+    await c.init();
+    c.place(BetSpot.straight(17));
+    await tester.runAsync(c.spin);
+    await tester.runAsync(c.finishSpin);
+    c.nextRound();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme(),
+        home: TableScreen(controller: c, readCoachSeen: () async => false),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Got it'), findsNothing);
     await tester.pump(const Duration(milliseconds: 400));
   });
 }

@@ -4,7 +4,8 @@ import '../theme/tokens.dart';
 
 /// The disclaimer shown on the intro and in the rules, word for word.
 const String disclaimerText =
-    'Unofficial prototype, not affiliated with Offsuit. '
+    'Unofficial prototype built from public information. '
+    'Not affiliated with Offsuit. '
     'For entertainment only, no real money, no prizes.';
 
 /// First-run screen: what the app is, its promises and the disclaimer.

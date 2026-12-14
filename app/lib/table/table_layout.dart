@@ -7,6 +7,7 @@ import 'package:roulette_engine/roulette_engine.dart';
 
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
+import 'casino_chip.dart';
 import 'table_geometry.dart';
 
 /// The touch-driven betting table: number grid, rail, outside strips and the
@@ -16,7 +17,11 @@ import 'table_geometry.dart';
 /// places one chip, and sliding off the table cancels.
 class TableLayout extends StatefulWidget {
   /// Creates the table for [controller].
-  const TableLayout({super.key, required this.controller});
+  const TableLayout({super.key, required this.controller, this.onPressChanged});
+
+  /// Called with true when a finger goes down on the table and false when it
+  /// lifts or is cancelled. The screen pauses its countdown meanwhile.
+  final ValueChanged<bool>? onPressChanged;
 
   /// The game the table reads and bets into.
   final GameController controller;
@@ -48,6 +53,8 @@ class TableLayout extends StatefulWidget {
   State<TableLayout> createState() => _TableLayoutState();
 }
 
+const double _cellRadius = 10;
+
 class _TableLayoutState extends State<TableLayout>
     with SingleTickerProviderStateMixin {
   /// The spot under the finger, or null. Only the overlay listens to it.
@@ -63,7 +70,7 @@ class _TableLayoutState extends State<TableLayout>
   /// One-shot highlight on the winning cell after a winning round.
   late final AnimationController _pulse = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 600),
+    duration: const Duration(milliseconds: 800),
   );
   Object? _seenSettlement;
   int _pulseNumber = 0;
@@ -107,6 +114,7 @@ class _TableLayoutState extends State<TableLayout>
   void _down(PointerDownEvent e) {
     if (_pointer != null || !_canBet) return; // first pointer only (R8)
     _pointer = e.pointer;
+    widget.onPressChanged?.call(true);
     _downAt = e.localPosition;
     _preview.value = _geo!.spotAt(e.localPosition);
     _longTimer = Timer(const Duration(milliseconds: 500), () {
@@ -143,6 +151,7 @@ class _TableLayoutState extends State<TableLayout>
   }
 
   void _end() {
+    if (_pointer != null) widget.onPressChanged?.call(false);
     _pointer = null;
     _longTimer?.cancel();
     _long.value = false;
@@ -170,6 +179,16 @@ class _TableLayoutState extends State<TableLayout>
             child: Stack(
               clipBehavior: Clip.none,
               children: [
+                // The card behind the table; the screen leaves 10 pt around it.
+                Positioned.fromRect(
+                  rect: (Offset.zero & geo.size).inflate(10),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.surface,
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                  ),
+                ),
                 ..._grid(geo, tokens),
                 _Highlight(geo: geo, preview: _preview, tokens: tokens),
                 ListenableBuilder(
@@ -214,12 +233,13 @@ class _TableLayoutState extends State<TableLayout>
   }
 
   Widget _chip(TableGeometry geo, RouletteTokens t, BetSpot spot, int amount) {
-    final d = math.max(22.0, math.min(geo.cellH, geo.cellW) * 0.62);
+    final d = math.max(24.0, math.min(geo.cellH, geo.cellW) * 0.72);
     final a = geo.anchorOf(spot);
     final value = GameController.chipValues.lastWhere(
       (v) => v <= amount,
       orElse: () => GameController.chipValues.first,
     );
+    final reduced = MediaQuery.disableAnimationsOf(context);
     return Positioned(
       left: a.dx - d / 2,
       top: a.dy - d / 2,
@@ -228,44 +248,53 @@ class _TableLayoutState extends State<TableLayout>
       child: IgnorePointer(
         child: TweenAnimationBuilder<double>(
           key: ValueKey('${spot.id}:$amount'),
-          tween: Tween(begin: 0.9, end: 1),
-          duration: const Duration(milliseconds: 120),
-          curve: Curves.easeOut,
-          builder: (_, s, child) => Transform.scale(scale: s, child: child),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: t.chipColor(value),
-            ),
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(2),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    _compact(amount),
-                    style: TypeScale.caption.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: t.chipLabelColor(value),
+          tween: Tween(begin: 0, end: 1),
+          duration: reduced ? Duration.zero : const Duration(milliseconds: 220),
+          curve: Curves.easeOutBack,
+          builder: (_, p, _) {
+            final scale = 0.6 + 0.4 * p;
+            return Opacity(
+              opacity: p.clamp(0.0, 1.0),
+              child: Transform.scale(
+                scale: scale,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (amount > value)
+                      Positioned(
+                        top: 2,
+                        left: 0,
+                        child: CasinoChip(
+                          value: value,
+                          diameter: d,
+                          label: '',
+                          shadowScale: scale,
+                        ),
+                      ),
+                    CasinoChip(
+                      value: value,
+                      diameter: d,
+                      label: _compact(amount),
+                      shadowScale: scale,
                     ),
-                  ),
+                  ],
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
   }
 
-  /// "10", "250", "1.2K", "15K".
+  /// "10", "250", "1.2K", "6.2K", "15K": rounded, never truncated.
   static String _compact(int n) {
     if (n < 1000) return '$n';
     if (n < 10000) {
-      final tenths = n ~/ 100;
+      final tenths = (n / 100).round();
       return tenths % 10 == 0 ? '${tenths ~/ 10}K' : '${tenths / 10}K';
     }
-    return '${n ~/ 1000}K';
+    return '${(n / 1000).round()}K';
   }
 
   /// Chips on [spot] right now, including a locked round's.
@@ -278,15 +307,16 @@ class _TableLayoutState extends State<TableLayout>
   List<Widget> _grid(TableGeometry geo, RouletteTokens t) {
     Widget cell(
       Rect r,
-      Color fill,
+      Decoration decoration,
       Widget label, {
       Key? key,
       required BetSpot spot,
       required String name,
       Alignment align = Alignment.center,
+      Alignment? betAlign,
     }) => Positioned.fromRect(
       key: key,
-      rect: r.deflate(1),
+      rect: r.deflate(1.5),
       child: ListenableBuilder(
         listenable: _c,
         builder: (_, _) {
@@ -298,12 +328,13 @@ class _TableLayoutState extends State<TableLayout>
             enabled: _canBet,
             onTap: _canBet ? () => _place(spot) : null,
             child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: fill,
-                borderRadius: BorderRadius.circular(Radii.cell),
-              ),
-              child: Align(
-                alignment: align,
+              decoration: decoration,
+              child: AnimatedAlign(
+                alignment: on > 0 ? (betAlign ?? align) : align,
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 150),
+                curve: Curves.easeOut,
                 child: FittedBox(fit: BoxFit.scaleDown, child: label),
               ),
             ),
@@ -314,7 +345,25 @@ class _TableLayoutState extends State<TableLayout>
 
     Widget text(String s, TextStyle style) =>
         Text(s, style: style.copyWith(color: t.text));
-    final body = TypeScale.body;
+    // One fixed size for every outside label, so Black is never smaller
+    // than Red; the cell's FittedBox only steps in at extreme widths.
+    final body = TypeScale.body.copyWith(
+      fontSize: 14,
+      fontWeight: FontWeight.w500,
+    );
+    final numStyle = TypeScale.gridNumber.copyWith(fontWeight: FontWeight.w500);
+    BoxDecoration pocket(int n) {
+      final c = t.pocketColor(n);
+      return BoxDecoration(
+        color: c,
+        borderRadius: BorderRadius.circular(_cellRadius),
+      );
+    }
+
+    final outside = BoxDecoration(
+      color: t.cardRaised,
+      borderRadius: BorderRadius.circular(_cellRadius),
+    );
 
     Widget outsideLabel(BetSpot s) {
       final name = switch (s.kind) {
@@ -331,63 +380,66 @@ class _TableLayoutState extends State<TableLayout>
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 10,
-            height: 10,
+            width: 8,
+            height: 8,
             decoration: BoxDecoration(
               color: swatch,
-              borderRadius: BorderRadius.circular(2),
-              border: Border.all(color: t.text2),
+              shape: BoxShape.circle,
+              border: Border.all(color: t.text.withValues(alpha: 0.35)),
             ),
           ),
-          const SizedBox(width: Space.xs),
+          const SizedBox(width: Space.s - 2),
           text(name, body),
         ],
       );
     }
 
-    final size = geo.size;
     return [
+      // Street rail: a quiet strip with a chevron per row.
       Positioned.fromRect(
-        rect: Rect.fromLTWH(
-          geo.cellRect(0).left,
-          0,
-          3 * geo.cellW,
-          size.height,
-        ),
-        child: ColoredBox(color: t.line),
-      ),
-      Positioned.fromRect(
-        rect: Rect.fromLTRB(
-          geo.cellRect(0).right,
-          geo.cellH,
-          size.width,
-          13 * geo.cellH,
-        ),
-        child: ColoredBox(color: t.line),
-      ),
-      Positioned.fromRect(
-        rect: geo.railRect.deflate(1),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: t.surface,
-            borderRadius: BorderRadius.circular(Radii.cell),
+        rect: geo.railRect.deflate(1.5),
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: t.cardRaised,
+              borderRadius: BorderRadius.circular(_cellRadius),
+            ),
+            child: Column(
+              children: [
+                for (var i = 0; i < 12; i++)
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        '›',
+                        style: TextStyle(
+                          fontSize: 10,
+                          height: 1,
+                          color: t.text2.withValues(alpha: 0.8),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
       for (var n = 0; n <= 36; n++)
         cell(
           geo.cellRect(n),
-          t.pocketColor(n),
-          text('$n', TypeScale.gridNumber),
+          pocket(n),
+          text('$n', numStyle),
           key: Key('cell-$n'),
           spot: BetSpot.straight(n),
           name: '$n, ${EuropeanWheel.colorOf(n).name}',
+          // Make room for the chip, anchored right of centre.
+          betAlign: n == 0 ? null : const Alignment(-0.5, 0),
         ),
       for (final s in TableGeometry.outsideSpots)
         cell(
           geo.rectOfOutside(s),
-          t.surface,
-          outsideLabel(s),
+          outside,
+          MediaQuery.withNoTextScaling(child: outsideLabel(s)),
           key: Key('spot-${s.id}'),
           spot: s,
           name: '${TableLayout.betName(s)}, pays ${s.payoutRatio} to 1',
@@ -424,20 +476,32 @@ class _Highlight extends StatelessWidget {
           if (!spot.isInside) geo.rectOfOutside(spot),
         ];
         return IgnorePointer(
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              for (final r in rects)
-                Positioned.fromRect(
-                  rect: r.deflate(1),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: tokens.highlight,
-                      borderRadius: BorderRadius.circular(Radii.cell),
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey(spot.id),
+            tween: Tween(begin: 0, end: 1),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 80),
+            builder: (_, o, child) => Opacity(opacity: o, child: child),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (final r in rects)
+                  Positioned.fromRect(
+                    rect: r.deflate(1.5),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tokens.highlight,
+                        borderRadius: BorderRadius.circular(_cellRadius),
+                        border: Border.all(
+                          color: tokens.text.withValues(alpha: 0.6),
+                          width: 1.5,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -504,8 +568,7 @@ class _Label extends StatelessWidget {
   }
 }
 
-/// One 600 ms brightening of the winning number's cell: fades out while the
-/// cell scales 1.0 to 1.06 and back. No overshoot.
+/// One 800 ms white outline on the winning number's cell, fading out.
 class _WinPulse extends StatelessWidget {
   const _WinPulse({
     required this.geo,
@@ -527,17 +590,14 @@ class _WinPulse extends StatelessWidget {
         if (!animation.isAnimating) return const SizedBox.shrink();
         final t = Curves.easeOut.transform(animation.value);
         return Positioned.fromRect(
-          rect: geo.cellRect(number()).deflate(1),
+          rect: geo.cellRect(number()).deflate(1.5),
           child: IgnorePointer(
-            child: Opacity(
-              opacity: 1 - t,
-              child: Transform.scale(
-                scale: 1 + 0.06 * math.sin(math.pi * t),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: tokens.highlight,
-                    borderRadius: BorderRadius.circular(Radii.cell),
-                  ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(_cellRadius),
+                border: Border.all(
+                  color: tokens.text.withValues(alpha: 1 - t),
+                  width: 2,
                 ),
               ),
             ),

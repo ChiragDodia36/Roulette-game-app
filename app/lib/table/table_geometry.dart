@@ -129,9 +129,10 @@ final class TableGeometry {
     final p = spot.pockets;
     switch (spot.kind) {
       case BetKind.straight:
-        return p.first == 0
-            ? toWidget(const Offset(1.5, -0.5))
-            : cellRect(p.first).center;
+        // Right of the number label, which slides left when a chip lands.
+        if (p.first == 0) return toWidget(const Offset(2.25, -0.5));
+        final r = cellRect(p.first);
+        return Offset(r.left + 0.72 * r.width, r.center.dy);
       case BetKind.split:
         final a = p.first, b = p.last;
         if (a == 0) return toWidget(Offset(b - 0.5, 0));

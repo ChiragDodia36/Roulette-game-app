@@ -5,11 +5,14 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:roulette_engine/roulette_engine.dart';
 
+import '../fairness/fairness_sheet.dart';
 import '../state/game_controller.dart';
 import '../table/table_layout.dart';
 import '../theme/tokens.dart';
 import 'spin_plan.dart';
 import 'wheel_painter.dart';
+
+const double _sheetRadius = 28;
 
 /// Opens the spin sheet for the round [controller] has just committed.
 ///
@@ -22,7 +25,7 @@ Future<void> showWheelSheet(
   BuildContext context,
   GameController controller, {
   bool resume = false,
-}) {
+}) async {
   final pocket = controller.state.committed!.pocket;
   final rnd = math.Random();
   final reduced = MediaQuery.disableAnimationsOf(context);
@@ -33,32 +36,46 @@ Future<void> showWheelSheet(
         )
       : resume
       ? SpinPlan.resume(pocket, rotorStart: rnd.nextDouble() * 2 * math.pi)
-      : MediaQuery.disableAnimationsOf(context)
-      ? SpinPlan.reducedMotion(
-          pocket,
-          rotorStart: rnd.nextDouble() * 2 * math.pi,
-        )
       : SpinPlan.forPocket(
           pocket,
           rotorStart: rnd.nextDouble() * 2 * math.pi,
           ballStart: rnd.nextDouble() * 2 * math.pi,
         );
   final tokens = context.tokens;
-  return showModalBottomSheet<void>(
+  var verify = false;
+  await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     isDismissible: false,
     enableDrag: false,
     useSafeArea: true,
-    backgroundColor: tokens.surface,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
+    backgroundColor: Colors.transparent,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(_sheetRadius)),
     ),
-    builder: (ctx) => SizedBox(
-      height: MediaQuery.sizeOf(ctx).height * 0.88,
-      child: _WheelSheet(controller: controller, plan: plan, reduced: reduced),
+    builder: (ctx) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(_sheetRadius),
+        ),
+      ),
+      child: SizedBox(
+        height: MediaQuery.sizeOf(ctx).height * 0.88,
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.6,
+          child: _WheelSheet(
+            controller: controller,
+            plan: plan,
+            reduced: reduced,
+            onVerify: () => verify = true,
+          ),
+        ),
+      ),
     ),
   );
+  // The Fairness sheet opens on the caller's context once this one is gone.
+  if (verify && context.mounted) await showFairnessSheet(context, controller);
 }
 
 class _WheelSheet extends StatefulWidget {
@@ -66,22 +83,33 @@ class _WheelSheet extends StatefulWidget {
     required this.controller,
     required this.plan,
     required this.reduced,
+    required this.onVerify,
   });
 
   final GameController controller;
   final SpinPlan plan;
   final bool reduced;
 
+  /// Called when "Verify this spin" is tapped, before the sheet closes.
+  final VoidCallback onVerify;
+
   @override
   State<_WheelSheet> createState() => _WheelSheetState();
 }
 
 class _WheelSheetState extends State<_WheelSheet>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final _t = ValueNotifier<double>(0);
   final _clock = Stopwatch()..start();
   late final Ticker _ticker;
-  late final String _commitment;
+  // Glow ramps 0..1 on capture, then breathes between 1 and 0.75.
+  late final AnimationController _glow;
+  late final AnimationController _breathe;
+  late final AnimationController _confetti;
+  List<_Confetto> _pieces = const [];
+  late final Listenable _paintTick;
+  late final double _rest = restOffsetFor(widget.plan);
+  late final String _stake;
   bool _finishing = false; // finishSpin() is called once
   bool _rolling = true; // ball still on the track or hopping
   bool _landed = false;
@@ -93,13 +121,37 @@ class _WheelSheetState extends State<_WheelSheet>
   @override
   void initState() {
     super.initState();
-    _commitment = widget.controller.state.committed?.commitment ?? '';
+    final committed = widget.controller.state.committed;
+    final bets = committed?.bets ?? const <Bet>[];
+    final sum = bets.fold(0, (s, b) => s + b.amount);
+    _stake =
+        '${bets.length} ${bets.length == 1 ? 'bet' : 'bets'}'
+        ' · ${_n(sum)} on the table';
+    _glow = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    );
+    _breathe = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1500),
+    );
+    _confetti = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _confettiMs),
+    );
+    _glow.addStatusListener((s) {
+      if (s == AnimationStatus.completed) _breathe.repeat(reverse: true);
+    });
+    _paintTick = Listenable.merge([_t, _glow, _breathe]);
     _ticker = createTicker((_) => _onFrame())..start();
   }
 
   @override
   void dispose() {
     _ticker.dispose();
+    _glow.dispose();
+    _breathe.dispose();
+    _confetti.dispose();
     _t.dispose();
     super.dispose();
   }
@@ -112,7 +164,7 @@ class _WheelSheetState extends State<_WheelSheet>
       1.0,
     );
     _t.value = t;
-    final rolling = plan.ballRadius(t) > 0.7201;
+    final rolling = !ballCaptured(plan, t);
     if (!widget.reduced && rolling) {
       final pocket = plan.pocketUnderBall(t);
       final ms = _clock.elapsedMilliseconds;
@@ -136,20 +188,35 @@ class _WheelSheetState extends State<_WheelSheet>
     if (_landed) return;
     _landed = true;
     HapticFeedback.mediumImpact();
+    if (!widget.reduced) _glow.animateTo(1, curve: Curves.easeOut);
   }
 
   Future<void> _settle() async {
     await widget.controller.finishSpin();
     if (!mounted) return;
     final s = widget.controller.state;
+    final win = s.phase == Phase.settled && (s.lastSettlement?.net ?? 0) > 0;
     setState(() {
       if (s.phase == Phase.settled && s.lastSettlement != null) {
         _settlement = s.lastSettlement;
       } else {
         _failed = true;
       }
+      if (win && !widget.reduced) {
+        final net = s.lastSettlement!.net;
+        _pieces = _makeConfetti(
+          40,
+          math.Random(s.lastSettlement!.pocket * 1000003 + net),
+        );
+        _confetti.forward(from: 0);
+        HapticFeedback.heavyImpact();
+      }
     });
   }
+
+  double get _glowValue => widget.reduced
+      ? 1
+      : _glow.value * (1 - 0.25 * Curves.easeInOut.transform(_breathe.value));
 
   @override
   Widget build(BuildContext context) {
@@ -159,52 +226,111 @@ class _WheelSheetState extends State<_WheelSheet>
       canPop: _settlement != null || _failed,
       child: LayoutBuilder(
         builder: (context, box) {
-          final wheelH = math.min(box.maxWidth * 0.68, box.maxHeight * 0.46);
+          final wheelH = math.min(
+            box.maxWidth - 2 * Space.l,
+            box.maxHeight * 0.52,
+          );
           // While spinning the wheel sits in the middle; when the result
           // arrives it glides up to make room below.
-          final top = _settlement != null || _failed
-              ? Space.l
-              : math.max(Space.l, (box.maxHeight - wheelH) / 2 - Space.xxl);
-          return Column(
+          final done = _settlement != null || _failed;
+          // Room for the pointer, which overhangs the wheel by 8pt.
+          const clear = 20.0;
+          final top = done
+              ? clear
+              : math.max(clear, (box.maxHeight - wheelH) / 2 - Space.xxl);
+          // The wheel shrinks to make room for the result, instantly under
+          // reduced motion.
+          final glide = reduced ? Duration.zero : Motion.quick;
+          final size = done ? wheelH * 0.6 : wheelH;
+          final colors = [
+            tokens.chip10,
+            tokens.chip50,
+            tokens.chip500,
+            tokens.chip1k,
+            tokens.text,
+          ];
+          final column = Column(
             children: [
               AnimatedContainer(
-                duration: Motion.quick,
+                duration: glide,
                 curve: Motion.spring,
                 height: top,
               ),
-              SizedBox(
-                height: wheelH,
-                width: double.infinity,
-                child: ValueListenableBuilder<double>(
-                  valueListenable: _t,
-                  builder: (_, t, _) => Semantics(
-                    label: 'Roulette wheel',
-                    child: CustomPaint(
-                      painter: WheelPainter(
-                        plan: widget.plan,
-                        t: t,
-                        tokens: tokens,
+              AnimatedContainer(
+                duration: glide,
+                curve: Motion.spring,
+                height: size,
+                width: size,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned.fill(
+                      child: ListenableBuilder(
+                        listenable: _paintTick,
+                        builder: (_, _) => Semantics(
+                          label: 'Roulette wheel',
+                          child: CustomPaint(
+                            painter: WheelPainter(
+                              plan: widget.plan,
+                              t: _t.value,
+                              tokens: tokens,
+                              glow: _glowValue,
+                              restOffset: _rest,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                    // Fixed marker pointing down at the rim.
+                    Positioned(
+                      top: -8,
+                      left: 0,
+                      right: 0,
+                      child: ExcludeSemantics(
+                        child: Center(
+                          child: CustomPaint(
+                            size: const Size(22, 14),
+                            painter: _PointerPainter(color: tokens.text),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
+                  // Clear the home indicator and the rounded screen corners.
+                  padding: EdgeInsets.fromLTRB(
                     Space.l,
                     Space.s,
                     Space.l,
-                    Space.l,
+                    Space.l + MediaQuery.viewPaddingOf(context).bottom,
                   ),
                   child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
+                    duration: reduced
+                        ? Duration.zero
+                        : const Duration(milliseconds: 250),
+                    // Out fades first, then in; both pinned to the top so
+                    // the two layouts never overlap.
+                    switchInCurve: const Interval(0.5, 1),
+                    switchOutCurve: const Interval(0.5, 1),
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: Alignment.topCenter,
+                      clipBehavior: Clip.none,
+                      children: [...previous, ?current],
+                    ),
                     child: _settlement != null
                         ? _Result(
                             key: const ValueKey('result'),
                             settlement: _settlement!,
                             reduced: reduced,
                             onNext: () {
+                              Navigator.of(context).pop();
+                              widget.controller.nextRound();
+                            },
+                            onVerify: () {
+                              widget.onVerify();
                               Navigator.of(context).pop();
                               widget.controller.nextRound();
                             },
@@ -216,11 +342,28 @@ class _WheelSheetState extends State<_WheelSheet>
                           )
                         : _Pending(
                             key: const ValueKey('pending'),
-                            commitment: _commitment,
+                            stake: _stake,
                           ),
                   ),
                 ),
               ),
+            ],
+          );
+          return Stack(
+            children: [
+              column,
+              if (_pieces.isNotEmpty)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      painter: _ConfettiPainter(
+                        anim: _confetti,
+                        pieces: _pieces,
+                        colors: colors,
+                      ),
+                    ),
+                  ),
+                ),
             ],
           );
         },
@@ -229,14 +372,38 @@ class _WheelSheetState extends State<_WheelSheet>
   }
 }
 
-String _short(String hex) => hex.length <= 9
-    ? hex
-    : '${hex.substring(0, 4)}…${hex.substring(hex.length - 4)}';
+/// A small white triangle with softened corners, tip pointing down.
+class _PointerPainter extends CustomPainter {
+  const _PointerPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(2, 2)
+      ..lineTo(size.width - 2, 2)
+      ..lineTo(size.width / 2, size.height - 1)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PointerPainter old) => old.color != color;
+}
 
 class _Pending extends StatelessWidget {
-  const _Pending({super.key, required this.commitment});
+  const _Pending({super.key, required this.stake});
 
-  final String commitment;
+  final String stake;
 
   @override
   Widget build(BuildContext context) {
@@ -245,14 +412,15 @@ class _Pending extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Text(
-          'Spinning…',
-          style: TypeScale.sheetTitle.copyWith(color: tokens.text),
+          'No more bets',
+          style: TextStyle(
+            color: tokens.text,
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-        const SizedBox(height: Space.s),
-        Text(
-          'Committed ${_short(commitment)}',
-          style: TypeScale.caption.copyWith(color: tokens.text2),
-        ),
+        const SizedBox(height: Space.xs),
+        Text(stake, style: TypeScale.body.copyWith(color: tokens.text2)),
       ],
     );
   }
@@ -275,153 +443,455 @@ class _Failed extends StatelessWidget {
           style: TypeScale.body.copyWith(color: tokens.text),
         ),
         const SizedBox(height: Space.l),
-        _WideButton(label: 'Close', onTap: () => Navigator.of(context).pop()),
+        _PillButton(label: 'Close', onTap: () => Navigator.of(context).pop()),
       ],
     );
   }
 }
 
-class _Result extends StatelessWidget {
+/// Timeline of the result reveal, in milliseconds. The lead covers the
+/// switcher's fade-in so nothing animates unseen.
+const int _leadMs = 125;
+const int _popMs = 320;
+const int _rowMs = 300;
+const int _rowStaggerMs = 40;
+const int _totalMs = _leadMs + 7 * _rowStaggerMs + _rowMs;
+const int _confettiMs = 1600;
+
+class _Result extends StatefulWidget {
   const _Result({
     super.key,
     required this.settlement,
     required this.reduced,
     required this.onNext,
+    required this.onVerify,
   });
 
   final Settlement settlement;
   final bool reduced;
   final VoidCallback onNext;
+  final VoidCallback onVerify;
+
+  @override
+  State<_Result> createState() => _ResultState();
+}
+
+class _ResultState extends State<_Result> with SingleTickerProviderStateMixin {
+  late final AnimationController _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _totalMs),
+    );
+    if (widget.reduced) {
+      _clock.value = 1;
+    } else {
+      _clock.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _clock.dispose();
+    super.dispose();
+  }
+
+  /// Fraction of the timeline for a span starting at [startMs].
+  Interval _span(int startMs, int lenMs, [Curve curve = Curves.linear]) =>
+      Interval(
+        (_leadMs + startMs) / _totalMs,
+        (_leadMs + startMs + lenMs) / _totalMs,
+        curve: curve,
+      );
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final settlement = widget.settlement;
     final pocket = settlement.pocket;
     final net = settlement.net;
-    final word = switch (EuropeanWheel.colorOf(pocket)) {
+    final colour = EuropeanWheel.colorOf(pocket);
+    final word = switch (colour) {
       PocketColor.red => 'Red',
       PocketColor.black => 'Black',
       PocketColor.green => 'Green',
     };
+    final pillColour = colour == PocketColor.black
+        ? tokens.text
+        : tokens.pocketColor(pocket);
+    final pop = _span(0, _popMs, Curves.easeOutBack);
+    final fade = _span(0, _popMs, Curves.easeOut);
     Widget netText(int v) => Text(
-      v > 0 ? '+${_n(v)}' : (v < 0 ? '−${_n(-v)}' : 'Even'),
-      style: TypeScale.sheetTitle.copyWith(
-        color: v < 0 ? tokens.text2 : tokens.text,
+      v > 0 ? '+${_n(v)}' : (v < 0 ? '−${_n(-v)}' : 'Broke even'),
+      style: TextStyle(
+        fontSize: 28,
+        fontWeight: FontWeight.w300,
+        fontFeatures: const [FontFeature.tabularFigures()],
+        color: v > 0
+            ? tokens.win
+            : v < 0
+            ? tokens.text2
+            : tokens.text,
+      ),
+    );
+    Widget bets() => DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.cardRaised,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < settlement.outcomes.length; i++)
+            _outcomeRow(tokens, i),
+        ],
+      ),
+    );
+    final numberRow = Semantics(
+      label: 'Result $pocket $word',
+      excludeSemantics: true,
+      child: AnimatedBuilder(
+        animation: _clock,
+        builder: (_, child) => Opacity(
+          opacity: fade.transform(_clock.value).clamp(0.0, 1.0),
+          child: Transform.scale(
+            scale: 0.9 + 0.1 * pop.transform(_clock.value),
+            child: child,
+          ),
+        ),
+        // Wraps, so the pill drops under the number when there's no room.
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: Space.m,
+          children: [
+            Text(
+              '$pocket',
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 72,
+                fontWeight: FontWeight.w200,
+                height: 1.1,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Space.m,
+                vertical: Space.xs,
+              ),
+              decoration: BoxDecoration(
+                color: tokens.pocketColor(pocket).withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                word,
+                style: TextStyle(
+                  color: pillColour,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
     return Column(
       children: [
-        Semantics(
-          label: 'Result $pocket $word',
-          excludeSemantics: true,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Container(
-                width: 14,
-                height: 14,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: tokens.pocketColor(pocket),
-                  border: Border.all(color: tokens.text, width: 1.5),
+        // Everything but the button scrolls, so the button is always in reach.
+        Expanded(
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            // Soft fade over the last 16pt so overflow reads as scroll.
+            shaderCallback: (b) => LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: const [
+                Color(0xFFFFFFFF),
+                Color(0xFFFFFFFF),
+                Color(0x00FFFFFF),
+              ],
+              stops: [0, math.max(0.0, 1 - 16 / math.max(b.height, 1)), 1],
+            ).createShader(b),
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 16),
+              children: [
+                Center(child: numberRow),
+                Center(
+                  child: net > 0 && !widget.reduced
+                      ? TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 0, end: net.toDouble()),
+                          duration: Motion.countUp,
+                          curve: Motion.spring,
+                          builder: (_, v, _) => netText(v.round()),
+                        )
+                      : netText(net),
                 ),
-              ),
-              const SizedBox(width: Space.s),
-              Text(
-                '$pocket',
-                style: TypeScale.balance.copyWith(color: tokens.text),
-              ),
-              const SizedBox(width: Space.s),
-              Text(
-                word,
-                style: TypeScale.sheetTitle.copyWith(color: tokens.text),
-              ),
-            ],
+                Center(
+                  child: Text(
+                    'Paid ${_n(settlement.totalReturned)} on '
+                    '${_n(settlement.totalStaked)} staked',
+                    textAlign: TextAlign.center,
+                    style: TypeScale.caption.copyWith(color: tokens.text2),
+                  ),
+                ),
+                const SizedBox(height: Space.m),
+                if (settlement.outcomes.isNotEmpty) bets(),
+                const SizedBox(height: Space.s),
+                Center(
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(44, 44),
+                      foregroundColor: tokens.accent,
+                    ),
+                    onPressed: widget.onVerify,
+                    child: const Text(
+                      'Verify this spin',
+                      style: TextStyle(fontSize: 15),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: Space.xs),
-        if (net > 0 && !reduced)
-          TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: net.toDouble()),
-            duration: Motion.countUp,
-            curve: Motion.spring,
-            builder: (_, v, _) => netText(v.round()),
-          )
-        else
-          netText(net),
-        const SizedBox(height: Space.m),
-        Expanded(
-          child: settlement.outcomes.isEmpty
-              ? const SizedBox.shrink()
-              : ListView.separated(
-                  itemCount: settlement.outcomes.length,
-                  separatorBuilder: (_, _) =>
-                      Divider(height: 1, thickness: 1, color: tokens.line),
-                  itemBuilder: (_, i) {
-                    final o = settlement.outcomes[i];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: Space.s),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
+        const SizedBox(height: Space.s),
+        _PillButton(label: 'Next round', onTap: widget.onNext),
+      ],
+    );
+  }
+
+  Widget _outcomeRow(RouletteTokens tokens, int i) {
+    final o = widget.settlement.outcomes[i];
+    final rowIn = _span(
+      math.min(i, 7) * _rowStaggerMs,
+      _rowMs,
+      Curves.easeOutCubic,
+    );
+    return AnimatedBuilder(
+      animation: _clock,
+      builder: (_, child) {
+        final v = rowIn.transform(_clock.value);
+        return Opacity(
+          opacity: v.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, 4 * (1 - v)),
+            child: child,
+          ),
+        );
+      },
+      child: Column(
+        children: [
+          if (i > 0)
+            Padding(
+              padding: const EdgeInsets.only(left: 16),
+              child: Container(height: 1, color: tokens.line),
+            ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          TableLayout.betName(o.bet.spot),
+                          style: TextStyle(color: tokens.text, fontSize: 15),
+                        ),
+                        if (o.partage)
                           Text(
-                            '${TableLayout.betName(o.bet.spot)} · ${_n(o.bet.amount)}'
-                            ' → ${_n(o.returned)}',
-                            style: TypeScale.body.copyWith(
-                              color: o.won || o.partage
-                                  ? tokens.text
-                                  : tokens.text2,
+                            'half back (La Partage)',
+                            style: TypeScale.caption.copyWith(
+                              color: tokens.text2,
                             ),
                           ),
-                          if (o.partage)
-                            Text(
-                              'half back (La Partage)',
-                              style: TypeScale.caption.copyWith(
-                                color: tokens.text2,
-                              ),
-                            ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-        ),
-        const SizedBox(height: Space.s),
-        Text(
-          'Seed revealed · Verify in Fairness',
-          style: TypeScale.caption.copyWith(color: tokens.text2),
-        ),
-        const SizedBox(height: Space.m),
-        _WideButton(label: 'Next round', onTap: onNext),
-      ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: Space.m),
+                  Text(
+                    '${_n(o.bet.amount)} → ${_n(o.returned)}',
+                    style: TextStyle(
+                      color: o.won ? tokens.win : tokens.text2,
+                      fontSize: 15,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
 
-class _WideButton extends StatelessWidget {
-  const _WideButton({required this.label, required this.onTap});
+/// One confetto: a small rounded rectangle or circle that falls and drifts.
+class _Confetto {
+  const _Confetto({
+    required this.x,
+    required this.delay,
+    required this.drift,
+    required this.phase,
+    required this.spin,
+    required this.size,
+    required this.colour,
+    required this.round,
+  });
+
+  final double x; // 0..1 across the sheet
+  final double delay; // 0..0.3 of the timeline
+  final double drift; // sideways amplitude, px
+  final double phase;
+  final double spin; // radians over the fall
+  final double size;
+  final int colour; // index into the confetti colours
+  final bool round;
+}
+
+List<_Confetto> _makeConfetti(int count, math.Random rnd) => List.generate(
+  count,
+  (_) => _Confetto(
+    x: rnd.nextDouble(),
+    delay: rnd.nextDouble() * 0.3,
+    drift: 12 + rnd.nextDouble() * 28,
+    phase: rnd.nextDouble() * 2 * math.pi,
+    spin: (rnd.nextDouble() - 0.5) * 10,
+    size: 5 + rnd.nextDouble() * 5,
+    colour: rnd.nextInt(5),
+    round: rnd.nextInt(3) == 0,
+  ),
+);
+
+/// Pastel confetti falling over the whole sheet, driven by [anim].
+class _ConfettiPainter extends CustomPainter {
+  _ConfettiPainter({
+    required this.anim,
+    required this.pieces,
+    required this.colors,
+  }) : super(repaint: anim);
+
+  final Animation<double> anim;
+  final List<_Confetto> pieces;
+  final List<Color> colors;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = anim.value;
+    if (p <= 0 || p >= 1) return;
+    for (final c in pieces) {
+      final q = ((p - c.delay) / (1 - c.delay)).clamp(0.0, 1.0);
+      if (q <= 0) continue;
+      final y = -16 + (size.height * 0.85 + 32) * Curves.easeIn.transform(q);
+      final x = c.x * size.width + c.drift * math.sin(q * 6 + c.phase);
+      final alpha = q > 0.75 ? (1 - q) / 0.25 : 1.0;
+      final paint = Paint()..color = colors[c.colour].withValues(alpha: alpha);
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.rotate(c.spin * q);
+      if (c.round) {
+        canvas.drawCircle(Offset.zero, c.size / 2, paint);
+      } else {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(
+              center: Offset.zero,
+              width: c.size,
+              height: c.size * 1.7,
+            ),
+            const Radius.circular(2),
+          ),
+          paint,
+        );
+      }
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ConfettiPainter old) =>
+      old.pieces != pieces || old.colors != colors;
+}
+
+/// Full-width pastel pill with a press scale.
+class _PillButton extends StatefulWidget {
+  const _PillButton({required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;
 
   @override
+  State<_PillButton> createState() => _PillButtonState();
+}
+
+class _PillButtonState extends State<_PillButton> {
+  bool _down = false;
+  bool _focused = false;
+
+  void _set(bool v) => setState(() => _down = v);
+
+  @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return SizedBox(
-      width: double.infinity,
-      height: 56,
-      child: FilledButton(
-        onPressed: onTap,
-        style: FilledButton.styleFrom(
-          backgroundColor: tokens.chalk,
-          foregroundColor: tokens.ink,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(Radii.button),
+    return Semantics(
+      button: true,
+      label: widget.label,
+      excludeSemantics: true,
+      onTap: widget.onTap,
+      child: FocusableActionDetector(
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap();
+              return null;
+            },
           ),
-          textStyle: TypeScale.button,
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => _set(true),
+          onTapUp: (_) => _set(false),
+          onTapCancel: () => _set(false),
+          onTap: widget.onTap,
+          child: AnimatedScale(
+            scale: _down && !MediaQuery.disableAnimationsOf(context) ? 0.97 : 1,
+            duration: const Duration(milliseconds: 90),
+            curve: Curves.easeOut,
+            child: Container(
+              width: double.infinity,
+              height: 54,
+              alignment: Alignment.center,
+              foregroundDecoration: _focused
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: tokens.text, width: 2),
+                    )
+                  : null,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(999),
+                gradient: LinearGradient(
+                  colors: [tokens.accent, tokens.accentEnd],
+                ),
+              ),
+              child: Text(
+                widget.label,
+                style: TextStyle(
+                  color: tokens.ink,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
         ),
-        child: Text(label),
       ),
     );
   }

@@ -216,6 +216,23 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('number label slides left when a straight bet lands', (
+    tester,
+  ) async {
+    final c = await _pumpTable(tester);
+    final label = find.descendant(
+      of: find.byKey(const Key('cell-17')),
+      matching: find.text('17'),
+    );
+    final cell = tester.getCenter(find.byKey(const Key('cell-17'))).dx;
+    expect(tester.getCenter(label).dx, closeTo(cell, 1));
+    c.place(BetSpot.straight(17));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.getCenter(label).dx, lessThan(cell - 4));
+    await _settle(tester);
+  });
+
   group('TableGeometry', () {
     test('outside chips sit below or right of the label', () {
       final d = _geo.rectOfOutside(BetSpot.dozen(2));
@@ -239,6 +256,20 @@ void main() {
       for (final s in BetSpot.allSpots()) {
         expect(_geo.spotAt(_geo.anchorOf(s)), s, reason: s.id);
       }
+    });
+
+    test('straight chips sit right of the cell centre and resolve back', () {
+      for (var n = 1; n <= 36; n++) {
+        final a = _geo.anchorOf(BetSpot.straight(n));
+        expect(a.dx, greaterThan(_geo.cellRect(n).center.dx), reason: '$n');
+        expect(_geo.spotAt(a), BetSpot.straight(n), reason: '$n');
+      }
+    });
+
+    test('the empty corners beside zero and the 2:1 row are not bets', () {
+      final w = _geo.size.width, h = _geo.cellH;
+      expect(_geo.spotAt(Offset(w - 4, h / 2)), isNull);
+      expect(_geo.spotAt(Offset(w - 4, 13.5 * h)), isNull);
     });
 
     test('names', () {

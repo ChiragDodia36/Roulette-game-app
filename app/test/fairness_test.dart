@@ -84,6 +84,27 @@ void main() {
     await tester.pump(_debounce);
   });
 
+  testWidgets('Verify last spin shows a plain result inline', (tester) async {
+    final c = await _played();
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (ctx) => TextButton(
+            onPressed: () => showFairnessSheet(ctx, c),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Matches ✓'), findsNothing);
+    await tester.tap(find.text('Verify last spin'));
+    await tester.pump();
+    expect(find.text('Matches ✓'), findsOneWidget);
+    await tester.pump(_debounce);
+  });
+
   testWidgets('Fairness sheet shows proof info and gates editing', (
     tester,
   ) async {
@@ -103,11 +124,17 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Every spin is fair'), findsOneWidget);
+    // The technical details start collapsed.
+    expect(find.text(c.state.fairness.commitment), findsNothing);
+    await tester.tap(find.text('Advanced'));
+    await tester.pumpAndSettle();
     expect(find.text(c.state.fairness.commitment), findsOneWidget);
-    expect(find.text(honesty, skipOffstage: false), findsOneWidget);
+    await tester.scrollUntilVisible(find.text(honesty), 200);
+    expect(find.text(honesty), findsOneWidget);
     expect(
       find.text(
-        'No rounds yet. Spin once to see the revealed seed.',
+        'No rounds yet. Spin once to check a result here.',
         skipOffstage: false,
       ),
       findsOneWidget,
@@ -117,12 +144,23 @@ void main() {
         tester.widget<TextButton>(find.widgetWithText(TextButton, 'Edit'));
     expect(edit().onPressed, isNotNull);
 
+    await tester.ensureVisible(find.text('Edit'));
     await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(find.text('Use 1 to 64 characters.'), findsOneWidget);
+    // The error clears as soon as the text is valid, and the table never
+    // got its own message.
+    expect(c.message, isNull);
+    // 33 emoji are 33 characters, even though they are 66 UTF-16 units.
+    await tester.enterText(find.byType(TextField), '🎲' * 33);
+    await tester.pump();
+    expect(find.text('Use 1 to 64 characters.'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'lucky');
+    await tester.pump();
+    expect(find.text('Use 1 to 64 characters.'), findsNothing);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 

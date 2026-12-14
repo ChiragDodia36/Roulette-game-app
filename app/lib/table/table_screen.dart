@@ -1,4 +1,9 @@
+import 'dart:async';
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:roulette_engine/roulette_engine.dart';
 
 import '../fairness/fairness_sheet.dart';
@@ -17,33 +22,230 @@ String _n(int v) =>
 /// The playable screen: balance, commitment, results, table, chips, Spin.
 class TableScreen extends StatefulWidget {
   /// Creates the screen for [controller].
-  const TableScreen({super.key, required this.controller});
+  const TableScreen({
+    super.key,
+    required this.controller,
+    this.readCoachSeen,
+    this.writeCoachSeen,
+    this.clock,
+  });
+
+  /// Monotonic time source for the betting countdown. Defaults to a
+  /// [Stopwatch]; tests replace it with the test clock.
+  final Duration Function()? clock;
+
+  /// Reads whether the bet-tips card was dismissed. Defaults to shared
+  /// preferences; a failed read hides the card rather than nag.
+  final Future<bool> Function()? readCoachSeen;
+
+  /// Records that the bet-tips card was dismissed (defaults to preferences).
+  final Future<void> Function()? writeCoachSeen;
+
+  static const _coachKey = 'roulette.betCoachSeen';
 
   /// The game this screen shows and drives.
   final GameController controller;
+
+  /// How long betting stays open after the first chip before the table spins
+  /// on its own.
+  static const betWindow = Duration(seconds: 20);
 
   @override
   State<TableScreen> createState() => _TableScreenState();
 }
 
-class _TableScreenState extends State<TableScreen> {
+class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
+  static const _tick = Duration(milliseconds: 250);
+
   int _seenMessage = 0;
   bool _resumed = false;
+
+  /// Toast text (kept while it fades out), visibility and hide timer.
+  String _toast = '';
+  bool _toastShown = false;
+  Timer? _toastTimer;
+
+  /// Betting countdown: null when idle. Counts only while the app is in the
+  /// foreground and this route is on top.
+  Duration? _left;
+  Timer? _countdown;
+  late final Stopwatch _watch = Stopwatch()..start();
+
+  /// Active time already counted, and when the current active stretch began
+  /// (null while paused).
+  Duration _accrued = Duration.zero;
+  Duration? _activeSince;
+  bool _foreground = true;
+
+  /// Last settlement seen, and the net win badge next to the balance.
+  Object? _seenSettlement;
+  int _win = 0;
+  int _winId = 0;
+
+  /// The round just played, shown in the capsule for 4 s.
+  int? _recentNet;
+  Timer? _recentTimer;
+
+  /// Whether the row of last results under the capsule is open.
+  bool _historyOpen = false;
+
+  /// True while a finger is on the table; the countdown holds still.
+  bool _tablePressedValue = false;
+
+  void _setPressed(bool v) {
+    _tablePressedValue = v;
+    _updateActive();
+  }
+
+  /// The first-use bet tips card.
+  bool _coachVisible = false;
+
+  /// Anchors for the history panel and the toast.
+  final LayerLink _capsuleLink = LayerLink();
+  final LayerLink _tableLink = LayerLink();
 
   GameController get _c => widget.controller;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _seenMessage = _c.messageId;
+    _seenSettlement = _c.state.lastSettlement;
     _c.addListener(_onChange);
     WidgetsBinding.instance.addPostFrameCallback((_) => _onChange());
+    _loadCoach();
+  }
+
+  Future<void> _loadCoach() async {
+    var seen = true;
+    try {
+      seen =
+          await (widget.readCoachSeen?.call() ??
+              SharedPreferencesAsync()
+                  .getBool(TableScreen._coachKey)
+                  .then((v) => v ?? false));
+    } on Object {
+      seen = true;
+    }
+    if (mounted &&
+        !seen &&
+        _c.state.table.total == 0 &&
+        _c.state.history.isEmpty) {
+      setState(() => _coachVisible = true);
+    }
+  }
+
+  Future<void> _dismissCoach() async {
+    if (!_coachVisible) return;
+    setState(() => _coachVisible = false);
+    try {
+      await (widget.writeCoachSeen?.call() ??
+          SharedPreferencesAsync().setBool(TableScreen._coachKey, true));
+    } on Object {
+      // Not saved: the tips may show once more next launch.
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _c.removeListener(_onChange);
+    _countdown?.cancel();
+    _toastTimer?.cancel();
+    _recentTimer?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _updateActive();
+  }
+
+  void _showToast(String m) {
+    SemanticsService.sendAnnouncement(View.of(context), m, TextDirection.ltr);
+    _toastTimer?.cancel();
+    setState(() {
+      _toast = m;
+      _toastShown = true;
+    });
+    _toastTimer = Timer(const Duration(milliseconds: 2500), () {
+      if (mounted) setState(() => _toastShown = false);
+    });
+  }
+
+  /// Starts the countdown on the first chip, cancels it when the table
+  /// empties or a spin begins.
+  void _syncCountdown() {
+    final armed =
+        _c.ready &&
+        _c.state.phase == Phase.betting &&
+        !_c.busy &&
+        _c.state.table.stacks.isNotEmpty;
+    if (armed && _countdown == null) {
+      _left = TableScreen.betWindow;
+      _accrued = Duration.zero;
+      _activeSince = null;
+      _updateActive();
+      _countdown = Timer.periodic(_tick, _onTick);
+      setState(() {});
+    } else if (!armed && _countdown != null) {
+      _stopCountdown();
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _stopCountdown() {
+    _countdown?.cancel();
+    _countdown = null;
+    _left = null;
+    _accrued = Duration.zero;
+    _activeSince = null;
+  }
+
+  Duration _now() => widget.clock?.call() ?? _watch.elapsed;
+
+  /// Starts or pauses the active-time stretch: time only counts while the app
+  /// is in the foreground, this route is on top and no finger is on the table.
+  void _updateActive() {
+    if (_countdown == null) return;
+    final active =
+        _foreground &&
+        mounted &&
+        ModalRoute.of(context)?.isCurrent == true &&
+        !_tablePressedValue;
+    if (active && _activeSince == null) {
+      _activeSince = _now();
+    } else if (!active && _activeSince != null) {
+      _accrued += _now() - _activeSince!;
+      _activeSince = null;
+    }
+  }
+
+  void _onTick(Timer _) {
+    if (!mounted) return;
+    _updateActive();
+    final elapsed =
+        _accrued +
+        (_activeSince == null ? Duration.zero : _now() - _activeSince!);
+    final left = TableScreen.betWindow - elapsed;
+    if (left > Duration.zero) {
+      setState(() => _left = left);
+      return;
+    }
+    if (_activeSince == null) {
+      // Time ran out while covered (a sheet opened between ticks, or the app
+      // went to the background): never spin under it. Hold one second of
+      // grace for when the player is back on the table.
+      const grace = Duration(seconds: 1);
+      _accrued = TableScreen.betWindow - grace;
+      setState(() => _left = grace);
+      return;
+    }
+    _stopCountdown();
+    setState(() {});
+    _spin();
   }
 
   void _onChange() {
@@ -51,18 +253,29 @@ class _TableScreenState extends State<TableScreen> {
     if (_c.messageId != _seenMessage) {
       _seenMessage = _c.messageId;
       final m = _c.message;
-      if (m != null) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(m),
-              behavior: SnackBarBehavior.floating,
-              duration: const Duration(milliseconds: 2500),
-            ),
-          );
+      if (m != null) _showToast(m);
+    }
+    final st = _c.state;
+    if (st.phase == Phase.betting &&
+        !identical(st.lastSettlement, _seenSettlement)) {
+      _seenSettlement = st.lastSettlement;
+      final net = st.lastSettlement?.net;
+      if (net != null) {
+        _recentTimer?.cancel();
+        _recentTimer = Timer(const Duration(seconds: 4), () {
+          if (mounted) setState(() => _recentNet = null);
+        });
+        setState(() {
+          _recentNet = net;
+          if (net > 0 && !MediaQuery.disableAnimationsOf(context)) {
+            _win = net;
+            _winId++;
+          }
+        });
       }
     }
+    if (_coachVisible && _c.state.table.total > 0) _dismissCoach();
+    _syncCountdown();
     if (!_resumed && _c.ready && _c.needsResume) {
       _resumed = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -78,6 +291,13 @@ class _TableScreenState extends State<TableScreen> {
     if (_c.state.phase == Phase.settled) _c.nextRound();
   }
 
+  CapsuleMode _capsuleMode() {
+    if (_c.state.phase != Phase.betting || _c.busy) return CapsuleMode.spinning;
+    if (_recentNet != null) return CapsuleMode.result;
+    if (_left != null) return CapsuleMode.countdown;
+    return CapsuleMode.idle;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -87,108 +307,249 @@ class _TableScreenState extends State<TableScreen> {
         if (!_c.ready) return Scaffold(backgroundColor: t.bg);
         final s = _c.state;
         final onTable = s.table.total;
+        final solid = MediaQuery.highContrastOf(context);
+        final progress = _left == null
+            ? 1.0
+            : _left!.inMilliseconds / TableScreen.betWindow.inMilliseconds;
         return Scaffold(
           backgroundColor: t.bg,
           body: SafeArea(
             child: MediaQuery.withClampedTextScaling(
               maxScaleFactor: 1.3,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Space.s),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
+              child: Stack(
+                children: [
+                  Column(
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Space.l,
+                          ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  _n(s.balance),
-                                  style: TypeScale.balance.copyWith(
-                                    color: t.text,
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Balance',
+                                          style: TypeScale.caption.copyWith(
+                                            color: t.text2,
+                                          ),
+                                        ),
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            Flexible(
+                                              child: FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                alignment: Alignment.centerLeft,
+                                                child: _RollingNumber(
+                                                  value: s.balance,
+                                                ),
+                                              ),
+                                            ),
+                                            if (_win > 0)
+                                              _WinBadge(
+                                                key: ValueKey(_winId),
+                                                amount: _win,
+                                                onEnd: () {
+                                                  if (mounted) {
+                                                    setState(() => _win = 0);
+                                                  }
+                                                },
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
                                   ),
+                                  _OutlineIcon(
+                                    tooltip: 'Fairness',
+                                    icon: Icons.shield_outlined,
+                                    onPressed: () =>
+                                        showFairnessSheet(context, _c),
+                                  ),
+                                  _OutlineIcon(
+                                    tooltip: 'Rules',
+                                    icon: Icons.info_outline,
+                                    onPressed: () =>
+                                        showRulesSheet(context, _c),
+                                  ),
+                                ],
+                              ),
+                              // Fixed height, so the broke state never shifts the table.
+                              SizedBox(
+                                height: 44,
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        s.canTopUp
+                                            ? 'Out of chips'
+                                            : onTable > 0
+                                            ? '${_n(onTable)} on the table · '
+                                                  '${_n(s.available)} available'
+                                            : 'Tap a number to place a bet',
+                                        style: TypeScale.caption.copyWith(
+                                          color: t.text2,
+                                        ),
+                                      ),
+                                    ),
+                                    if (s.canTopUp)
+                                      TextButton(
+                                        onPressed: _c.topUp,
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: t.accent,
+                                          minimumSize: const Size(44, 44),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: Space.s,
+                                          ),
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          textStyle: TypeScale.caption,
+                                        ),
+                                        child: const Text(
+                                          'Get 10,000 free chips',
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
-                              Text(
-                                onTable > 0
-                                    ? '${_n(onTable)} on the table · '
-                                          '${_n(s.available)} available'
-                                    : 'chips',
-                                style: TypeScale.caption.copyWith(
-                                  color: t.text2,
+                              CompositedTransformTarget(
+                                link: _capsuleLink,
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: RoundCapsule(
+                                        mode: _capsuleMode(),
+                                        lastResult: s.history.isEmpty
+                                            ? null
+                                            : s.history.first,
+                                        secondsLeft: _left == null
+                                            ? 0
+                                            : (_left!.inMilliseconds / 1000)
+                                                  .ceil(),
+                                        progress: progress,
+                                        net: _recentNet ?? 0,
+                                        onTap: s.history.isEmpty
+                                            ? null
+                                            : () => setState(
+                                                () => _historyOpen =
+                                                    !_historyOpen,
+                                              ),
+                                      ),
+                                    ),
+                                    _FairChip(
+                                      onTap: () =>
+                                          showFairnessSheet(context, _c),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: Space.s,
+                                  ),
+                                  // The table card draws 10 pt outside the grid.
+                                  child: CompositedTransformTarget(
+                                    link: _tableLink,
+                                    child: Stack(
+                                      children: [
+                                        Padding(
+                                          padding: const EdgeInsets.all(10),
+                                          child: Center(
+                                            child: TableLayout(
+                                              controller: _c,
+                                              onPressChanged: _setPressed,
+                                            ),
+                                          ),
+                                        ),
+                                        if (_coachVisible)
+                                          Positioned(
+                                            left: 10,
+                                            right: 10,
+                                            bottom: 10,
+                                            child: _CoachCard(
+                                              onDismiss: _dismissCoach,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        IconButton(
-                          tooltip: 'Fairness',
-                          constraints: const BoxConstraints.tightFor(
-                            width: 44,
-                            height: 44,
-                          ),
-                          icon: const Icon(Icons.shield_outlined),
-                          color: t.text,
-                          onPressed: () => showFairnessSheet(context, _c),
-                        ),
-                        IconButton(
-                          tooltip: 'Rules',
-                          constraints: const BoxConstraints.tightFor(
-                            width: 44,
-                            height: 44,
-                          ),
-                          icon: const Icon(Icons.info_outline),
-                          color: t.text,
-                          onPressed: () => showRulesSheet(context, _c),
-                        ),
-                      ],
-                    ),
-                    InkWell(
-                      onTap: () => showFairnessSheet(context, _c),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 44),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'Next spin committed · ${_short(s.fairness.commitment)}',
-                            style: TypeScale.caption.copyWith(color: t.text2),
-                          ),
-                        ),
                       ),
-                    ),
-                    ResultStrip(history: s.history),
-                    if (s.canTopUp)
-                      Padding(
-                        padding: const EdgeInsets.only(top: Space.s),
-                        child: Row(
+                      _ControlLayer(
+                        solid: solid,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Expanded(
-                              child: Text(
-                                'You\'re out of chips.',
-                                style: TypeScale.body.copyWith(color: t.text2),
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: _c.topUp,
-                              child: const Text('Get 10,000 free chips'),
+                            ChipSelector(controller: _c),
+                            ActionBar(
+                              controller: _c,
+                              onSpin: _spin,
+                              autoSpinIn: _left,
+                              autoSpinProgress: progress,
                             ),
                           ],
                         ),
                       ),
-                    const SizedBox(height: Space.s),
-                    Expanded(
-                      child: Center(child: TableLayout(controller: _c)),
+                    ],
+                  ),
+                  if (_historyOpen && s.history.isNotEmpty) ...[
+                    Positioned.fill(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => _historyOpen = false),
+                      ),
                     ),
-                    const SizedBox(height: Space.s),
-                    ChipSelector(controller: _c),
-                    const SizedBox(height: Space.s),
-                    ActionBar(controller: _c, onSpin: _spin),
-                    const SizedBox(height: Space.s),
+                    Positioned(
+                      left: Space.l,
+                      top: 0,
+                      child: CompositedTransformFollower(
+                        link: _capsuleLink,
+                        targetAnchor: Alignment.bottomLeft,
+                        followerAnchor: Alignment.topLeft,
+                        offset: const Offset(0, Space.xs),
+                        child: SizedBox(
+                          width: MediaQuery.sizeOf(context).width - 2 * Space.l,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: t.surface,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: t.line),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(Space.m),
+                              child: ResultStrip(history: s.history),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
-                ),
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    child: CompositedTransformFollower(
+                      link: _tableLink,
+                      targetAnchor: Alignment.topCenter,
+                      followerAnchor: Alignment.bottomCenter,
+                      offset: const Offset(0, -Space.xs),
+                      child: _Toast(text: _toast, shown: _toastShown),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -198,6 +559,308 @@ class _TableScreenState extends State<TableScreen> {
   }
 }
 
-/// First 4 and last 4 characters of a commitment hash.
-String _short(String h) =>
-    h.length <= 8 ? h : '${h.substring(0, 4)}…${h.substring(h.length - 4)}';
+/// The floating bottom layer holding chips, actions and Spin: the only
+/// glass on screen. Flutter has no reduced-transparency API, so high
+/// contrast is the signal for a solid fill.
+class _ControlLayer extends StatelessWidget {
+  const _ControlLayer({required this.solid, required this.child});
+
+  final bool solid;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final box = DecoratedBox(
+      decoration: BoxDecoration(
+        color: solid ? t.surface : t.surface.withValues(alpha: 0.72),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.m),
+        child: child,
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.m, 0, Space.m, Space.m),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: solid
+            ? box
+            : BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                child: box,
+              ),
+      ),
+    );
+  }
+}
+
+/// Small "Fair" chip that opens the fairness sheet.
+class _FairChip extends StatelessWidget {
+  const _FairChip({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Semantics(
+      button: true,
+      label: 'Provably fair, opens fairness',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+          child: Center(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: t.cardRaised,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: SizedBox(
+                height: 32,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.m),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.verified_outlined, size: 14, color: t.text2),
+                      const SizedBox(width: Space.xs),
+                      Text(
+                        'Fair',
+                        style: TypeScale.caption.copyWith(color: t.text2),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One-time tips card over the bottom of the table.
+class _CoachCard extends StatelessWidget {
+  const _CoachCard({required this.onDismiss});
+
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: t.cardRaised,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.s, Space.s),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Tap a number to bet on it. Tap the line between numbers for '
+                'a split or corner. Tap › for a whole row.',
+                style: TypeScale.caption.copyWith(color: t.text),
+              ),
+            ),
+            TextButton(
+              onPressed: onDismiss,
+              style: TextButton.styleFrom(
+                foregroundColor: t.accent,
+                minimumSize: const Size(44, 44),
+              ),
+              child: const Text('Got it'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Refusal message pill under the status bar. Never intercepts taps.
+class _Toast extends StatelessWidget {
+  const _Toast({required this.text, required this.shown});
+
+  final String text;
+  final bool shown;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final d = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 150);
+    return IgnorePointer(
+      child: AnimatedOpacity(
+        opacity: shown ? 1 : 0,
+        duration: d,
+        child: AnimatedSlide(
+          offset: shown ? Offset.zero : const Offset(0, -0.3),
+          duration: d,
+          curve: Curves.easeOut,
+          child: Center(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: t.surface,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Space.l,
+                  vertical: Space.s + 2,
+                ),
+                child: Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  style: TypeScale.body.copyWith(fontSize: 15, color: t.text),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The balance as big thin digits; each digit that changes rolls vertically
+/// inside a slot exactly one line tall. Commas and unchanged digits stay put.
+class _RollingNumber extends StatelessWidget {
+  const _RollingNumber({required this.value});
+
+  final int value;
+
+  static const _style = TextStyle(
+    fontSize: 56,
+    fontWeight: FontWeight.w200,
+    letterSpacing: -1.5,
+    height: 1.1,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final style = _style.copyWith(color: t.text);
+    final chars = _n(value).split('');
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final d = reduced ? Duration.zero : const Duration(milliseconds: 300);
+    final probe = TextPainter(
+      text: TextSpan(text: '0', style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final slot = probe.size;
+    probe.dispose();
+    return Semantics(
+      label: 'Balance ${_n(value)}',
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < chars.length; i++)
+            if (chars[i] == ',')
+              Text(',', style: style)
+            else
+              // Keyed from the right so units stay units as the length grows.
+              ClipRect(
+                key: ValueKey(chars.length - i),
+                child: SizedBox(
+                  width: slot.width,
+                  height: slot.height,
+                  child: AnimatedSwitcher(
+                    duration: d,
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeOutCubic,
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: Alignment.center,
+                      children: [...previous, ?current],
+                    ),
+                    transitionBuilder: (child, anim) {
+                      final incoming = child.key == ValueKey(chars[i]);
+                      return SlideTransition(
+                        position: Tween(
+                          begin: Offset(0, incoming ? 1 : -1),
+                          end: Offset.zero,
+                        ).animate(anim),
+                        child: child,
+                      );
+                    },
+                    child: Center(
+                      key: ValueKey(chars[i]),
+                      child: Text(chars[i], style: style),
+                    ),
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "+N" badge in the win colour that rises 12 pt and fades over 1.8 s.
+class _WinBadge extends StatelessWidget {
+  const _WinBadge({super.key, required this.amount, required this.onEnd});
+
+  final int amount;
+  final VoidCallback onEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 1800),
+      curve: Curves.easeOutCubic,
+      onEnd: onEnd,
+      builder: (_, p, child) => Opacity(
+        opacity: (1 - p).clamp(0.0, 1.0),
+        child: Transform.translate(offset: Offset(0, -12 * p), child: child),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.only(left: Space.s, bottom: Space.s),
+        child: Text(
+          '+${_n(amount)}',
+          style: TypeScale.button.copyWith(
+            fontSize: 20,
+            color: t.win,
+            fontWeight: FontWeight.w300,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Plain 44 pt outline icon button.
+class _OutlineIcon extends StatelessWidget {
+  const _OutlineIcon({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+      icon: Icon(icon, size: 22),
+      color: context.tokens.text2,
+      onPressed: onPressed,
+    );
+  }
+}

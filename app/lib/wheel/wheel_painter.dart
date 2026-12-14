@@ -8,21 +8,51 @@ import '../theme/tokens.dart';
 import 'spin_plan.dart';
 
 const double _tau = 2 * math.pi;
-const double _tilt = -0.96;
-const double _perspective = 0.0011;
+const double _step = _tau / EuropeanWheel.pocketCount;
 
-/// Paints the 2.5D wheel (ARCHITECTURE.md section 9): a bowl, a rotor with
-/// 37 pockets, a cone and the ball, all under one perspective camera.
+// Band radii, in units of u (the ball track radius).
+const double _rim = 1.12;
+const double _trackOut = 1.08;
+const double _trackIn = 0.94;
+const double _numberIn = 0.80;
+const double _pocketIn = 0.62;
+const double _discOut = 0.42;
+const double _spokeOut = 0.36;
+
+/// The constant wheel rotation that puts [plan]'s winning pocket (and the
+/// ball riding in it) at 12 o'clock when the spin ends, so a fixed pointer at
+/// the top is honest. Pass it as [WheelPainter.restOffset].
+double restOffsetFor(SpinPlan plan) =>
+    -(plan.rotorAngle(1) + SpinPlan.pocketAngle(plan.pocket));
+
+/// Whether the ball of [plan] has been captured by its pocket at [t]: it is
+/// in the pocket ring and now rides the rotor exactly. True for every plan
+/// type only after capture (the short plans sit at the pocket radius from the
+/// start, so the radius alone is not enough).
+bool ballCaptured(SpinPlan plan, double t) =>
+    plan.ballRadius(t) <= 0.7201 &&
+    (plan.ballAngle(t) - plan.rotorAngle(t) - SpinPlan.pocketAngle(plan.pocket))
+            .abs() <
+        1e-6;
+
+/// Paints the flat, top-down wheel (ARCHITECTURE.md section 9) as a clean
+/// dial: a soft grey rim, a flat ball track, a numbered band, a pocket band
+/// and a plain hub.
 ///
-/// Angles follow [SpinPlan]: clockwise, 0 at the top of the wheel plane.
-/// Pocket `i` of [EuropeanWheel.order] sits at `rotorAngle + i * 2π / 37`.
-/// Lighting is fixed while the rotor turns.
+/// Angles follow [SpinPlan]: clockwise, 0 at the top. Pocket `i` of
+/// [EuropeanWheel.order] sits at `rotorAngle + i * 2π / 37`. The ball rolls
+/// on the track outside the numbers and drops into the pocket band.
 class WheelPainter extends CustomPainter {
   /// Creates a painter for [plan] at normalised time [t] (0..1).
+  ///
+  /// [glow] (0..1) modulates the alpha of the winning pocket's outline once
+  /// the ball has been captured.
   const WheelPainter({
     required this.plan,
     required this.t,
     required this.tokens,
+    this.glow = 0,
+    this.restOffset = 0,
   });
 
   /// The spin being drawn.
@@ -34,6 +64,13 @@ class WheelPainter extends CustomPainter {
   /// Colours for the wheel.
   final RouletteTokens tokens;
 
+  /// Alpha modulation of the winning pocket's outline, 0..1.
+  final double glow;
+
+  /// Rotation of the whole wheel drawing about its centre, see
+  /// [restOffsetFor]. The knob highlight stays fixed.
+  final double restOffset;
+
   // Rotor picture cache: rebuilt only when the size or palette changes.
   static ui.Picture? _rotor;
   static double _rotorRadius = 0;
@@ -41,110 +78,19 @@ class WheelPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Fit the projected bowl into [size]: the near edge grows by 1 / w.
-    final half = size.width / 2;
-    final sinTilt = math.sin(-_tilt);
-    final byWidth = half / (1 + _perspective * sinTilt * half);
-    final byHeight = (size.height / 2) / (1.04 * math.cos(_tilt).abs());
-    final r = math.min(byWidth, byHeight) * 0.97;
+    final r = math.min(size.width, size.height) / 2 * 0.98;
     if (r <= 4) return;
-    final u = r * 0.92; // radius of the ball track
+    final u = r / _rim;
     final centre = size.center(Offset.zero);
 
-    final cam = Matrix4.identity()
-      ..setEntry(3, 2, _perspective)
-      ..rotateX(_tilt);
-    final full = Matrix4.translationValues(centre.dx, centre.dy, 0)
-      ..multiply(cam);
-
-    _paintBowl(canvas, full, r, u);
-    _paintRotor(canvas, full, r, u);
-    _paintLight(canvas, full, r, u);
-    _paintCone(canvas, full, u);
-    _paintBall(canvas, cam, centre, u);
-  }
-
-  void _paintBowl(Canvas canvas, Matrix4 full, double r, double u) {
-    // A darker lip under the bowl gives it thickness.
     canvas.save();
-    canvas.translate(0, r * 0.05);
-    canvas.transform(full.storage);
-    canvas.drawCircle(
-      Offset.zero,
-      r,
-      Paint()..color = Color.lerp(tokens.bg, const Color(0xFF000000), 0.35)!,
-    );
-    canvas.restore();
+    canvas.translate(centre.dx, centre.dy);
 
     canvas.save();
-    canvas.transform(full.storage);
-    final rim = Rect.fromCircle(center: Offset.zero, radius: r);
-    canvas.drawCircle(
-      Offset.zero,
-      r,
-      Paint()
-        ..shader = ui.Gradient.radial(
-          Offset.zero,
-          r,
-          [tokens.line, Color.lerp(tokens.line, tokens.bg, 0.6)!],
-          const [0.8, 1],
-        ),
-    );
-    // Ball track: a shallow slope from the rim down to the rotor.
-    canvas.drawCircle(
-      Offset.zero,
-      u * 1.08,
-      Paint()
-        ..shader = ui.Gradient.radial(
-          Offset.zero,
-          u * 1.08,
-          [
-            Color.lerp(tokens.surface, tokens.bg, 0.55)!,
-            tokens.surface,
-            Color.lerp(tokens.surface, tokens.line, 0.5)!,
-          ],
-          const [0.6, 0.85, 1],
-        ),
-    );
-    // Eight deflector diamonds on the track.
-    final diamond = Paint()..color = tokens.chip100.withValues(alpha: 0.85);
-    for (var i = 0; i < 8; i++) {
-      canvas.save();
-      canvas.rotate(i * _tau / 8 + _tau / 16);
-      canvas.translate(0, -u * 1.0);
-      final s = r * 0.03;
-      canvas.drawPath(
-        Path()
-          ..moveTo(0, -s * 1.5)
-          ..lineTo(s, 0)
-          ..lineTo(0, s * 1.5)
-          ..lineTo(-s, 0)
-          ..close(),
-        diamond,
-      );
-      canvas.restore();
-    }
-    canvas.restore();
+    canvas.rotate(restOffset);
+    _paintFrame(canvas, u);
 
-    // Fixed soft specular arc on the upper-left rim (screen space lighting).
-    canvas.save();
-    canvas.transform(full.storage);
-    canvas.drawArc(
-      rim.deflate(r * 0.03),
-      math.pi * 1.1,
-      math.pi * 0.55,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = r * 0.03
-        ..strokeCap = StrokeCap.round
-        ..color = tokens.text.withValues(alpha: 0.22)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.02),
-    );
-    canvas.restore();
-  }
-
-  void _paintRotor(Canvas canvas, Matrix4 full, double r, double u) {
+    // Rotor: numbers and pockets.
     final cached = _rotor;
     if (cached == null || _rotorRadius != r || _rotorTokens != tokens) {
       _rotor = _buildRotor(u);
@@ -152,181 +98,170 @@ class WheelPainter extends CustomPainter {
       _rotorTokens = tokens;
     }
     canvas.save();
-    canvas.transform(full.storage);
     canvas.rotate(plan.rotorAngle(t));
     canvas.drawPicture(_rotor!);
+    if (ballCaptured(plan, t)) {
+      final i = EuropeanWheel.indexOf(plan.pocket);
+      canvas.rotate(i * _step);
+      final seg = _segment(u * _numberIn, u * _trackIn, 0);
+      canvas.drawPath(
+        seg,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..strokeJoin = StrokeJoin.round
+          ..color = tokens.text.withValues(
+            alpha: 0.6 + 0.4 * glow.clamp(0.0, 1.0),
+          ),
+      );
+    }
     canvas.restore();
+
+    _paintBall(canvas, u);
+    canvas.restore();
+
+    _paintKnob(canvas, u);
+    canvas.restore();
+  }
+
+  /// An annular sector between [inner] and [outer], centred on [angle].
+  static Path _segment(double inner, double outer, double angle) {
+    final a0 = angle - _step / 2 - _tau / 4;
+    return Path()
+      ..arcTo(
+        Rect.fromCircle(center: Offset.zero, radius: outer),
+        a0,
+        _step,
+        true,
+      )
+      ..arcTo(
+        Rect.fromCircle(center: Offset.zero, radius: inner),
+        a0 + _step,
+        -_step,
+        false,
+      )
+      ..close();
+  }
+
+  /// Soft grey rim and the flat ball track.
+  void _paintFrame(Canvas canvas, double u) {
+    canvas.drawCircle(
+      Offset.zero,
+      u * _rim,
+      Paint()..color = tokens.cardRaised,
+    );
+    canvas.drawCircle(
+      Offset.zero,
+      u * _trackOut,
+      Paint()..color = tokens.surface,
+    );
   }
 
   ui.Picture _buildRotor(double u) {
     final rec = ui.PictureRecorder();
     final c = Canvas(rec);
-    const step = _tau / EuropeanWheel.pocketCount;
-    final inner = u * 0.55;
-    final outer = u * 0.88;
-    final innerRect = Rect.fromCircle(center: Offset.zero, radius: inner);
-    final outerRect = Rect.fromCircle(center: Offset.zero, radius: outer);
-
-    // Outer ring and inner floor.
-    c.drawCircle(
-      Offset.zero,
-      u * 0.92,
-      Paint()..color = Color.lerp(tokens.line, tokens.text2, 0.35)!,
-    );
-    c.drawCircle(
-      Offset.zero,
-      inner,
-      Paint()..color = Color.lerp(tokens.surface, tokens.bg, 0.4)!,
-    );
-
-    final sep = Paint()
+    final gap = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(0.8, u * 0.008)
-      ..color = tokens.line;
+      ..strokeWidth = math.max(0.8, u * 0.006)
+      ..color = tokens.bg;
     final order = EuropeanWheel.order;
-    for (var i = 0; i < order.length; i++) {
-      final a0 = i * step - step / 2 - _tau / 4;
-      final p = Path()
-        ..arcTo(outerRect, a0, step, true)
-        ..arcTo(innerRect, a0 + step, -step, false)
-        ..close();
-      c.drawPath(p, Paint()..color = tokens.pocketColor(order[i]));
-      c.drawPath(p, sep);
-    }
 
-    // Four spokes make the rotation readable.
-    final spoke = Paint()
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = u * 0.03
-      ..color = tokens.text2.withValues(alpha: 0.5);
-    for (var i = 0; i < 4; i++) {
-      final a = i * _tau / 4;
-      c.drawLine(
-        Offset(math.sin(a), -math.cos(a)) * (u * 0.2),
-        Offset(math.sin(a), -math.cos(a)) * (inner - u * 0.02),
-        spoke,
-      );
-    }
+    // Hub: a raised disc.
+    c.drawCircle(
+      Offset.zero,
+      u * _pocketIn,
+      Paint()..color = tokens.cardRaised,
+    );
 
-    // Numbers, with their tops toward the centre so the near side reads.
     final style = TextStyle(
       color: tokens.text,
-      fontSize: u * 0.085,
-      fontWeight: FontWeight.w600,
+      fontSize: u * 0.1,
+      fontWeight: FontWeight.w500,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     for (var i = 0; i < order.length; i++) {
+      final fill = tokens.pocketColor(order[i]);
+      c.save();
+      c.rotate(i * _step);
+      final num = _segment(u * _numberIn, u * _trackIn, 0);
+      c.drawPath(num, Paint()..color = fill);
+      c.drawPath(num, gap);
+      final pocket = _segment(u * _pocketIn, u * _numberIn, 0);
+      c.drawPath(pocket, Paint()..color = Color.lerp(fill, tokens.bg, 0.7)!);
+      c.drawPath(pocket, gap);
+
       final tp = TextPainter(
         text: TextSpan(text: '${order[i]}', style: style),
         textDirection: TextDirection.ltr,
       )..layout();
-      c.save();
-      c.rotate(i * step);
-      c.translate(0, -u * 0.83);
-      c.rotate(math.pi);
+      c.translate(0, -u * (_numberIn + _trackIn) / 2);
       tp.paint(c, Offset(-tp.width / 2, -tp.height / 2));
       c.restore();
+    }
+
+    // Faint ring around the hub centre, and four thin spokes.
+    c.drawCircle(
+      Offset.zero,
+      u * _discOut,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1, u * 0.008)
+        ..color = tokens.text.withValues(alpha: 0.08),
+    );
+    final spoke = Paint()
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = u * 0.018
+      ..color = tokens.text.withValues(alpha: 0.25);
+    for (var i = 0; i < 4; i++) {
+      final a = i * _tau / 4;
+      final d = Offset(math.sin(a), -math.cos(a));
+      c.drawLine(d * (u * 0.09), d * (u * _spokeOut), spoke);
     }
     return rec.endRecording();
   }
 
-  /// A static light over the rotor: bright upper-left, dark lower-right.
-  void _paintLight(Canvas canvas, Matrix4 full, double r, double u) {
-    canvas.save();
-    canvas.transform(full.storage);
-    final rect = Rect.fromCircle(center: Offset.zero, radius: u * 0.92);
-    canvas.drawCircle(
-      Offset.zero,
-      u * 0.92,
-      Paint()
-        ..shader = ui.Gradient.linear(
-          rect.topLeft,
-          rect.bottomRight,
-          [
-            tokens.text.withValues(alpha: 0.14),
-            const Color(0x00000000),
-            const Color(0xFF000000).withValues(alpha: 0.22),
-          ],
-          const [0, 0.5, 1],
-        ),
-    );
-    canvas.restore();
+  /// The small white knob in the centre.
+  void _paintKnob(Canvas canvas, double u) {
+    canvas.drawCircle(Offset.zero, u * 0.05, Paint()..color = tokens.text);
   }
 
-  void _paintCone(Canvas canvas, Matrix4 full, double u) {
-    canvas.save();
-    canvas.transform(full.storage);
-    final cr = u * 0.30;
-    canvas.drawCircle(
-      Offset.zero,
-      cr,
-      Paint()
-        ..shader = ui.Gradient.radial(
-          Offset(-cr * 0.3, -cr * 0.35),
-          cr * 1.2,
-          [
-            Color.lerp(tokens.text2, tokens.text, 0.5)!,
-            tokens.text2,
-            Color.lerp(tokens.line, tokens.bg, 0.5)!,
-          ],
-          const [0, 0.45, 1],
-        ),
-    );
-    canvas.drawCircle(
-      Offset(-cr * 0.28, -cr * 0.3),
-      cr * 0.16,
-      Paint()
-        ..color = tokens.text.withValues(alpha: 0.55)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, cr * 0.1),
-    );
-    canvas.restore();
-  }
+  void _paintBall(Canvas canvas, double u) {
+    final br = u * 0.05;
 
-  void _paintBall(Canvas canvas, Matrix4 cam, Offset centre, double u) {
+    // Motion trail while the ball is fast on the track.
+    if (plan.ballRadius(t) > 0.9) {
+      for (var k = 1; k <= 3; k++) {
+        final tk = t - k * 0.006;
+        if (tk < 0) break;
+        final a = plan.ballAngle(tk);
+        final rho = plan.ballRadius(tk) * u;
+        canvas.drawCircle(
+          Offset(rho * math.sin(a), -rho * math.cos(a)),
+          br * (1 - k * 0.12),
+          Paint()
+            ..color = tokens.text.withValues(alpha: 0.15 - (k - 1) * 0.055),
+        );
+      }
+    }
+
     final a = plan.ballAngle(t);
     final rho = plan.ballRadius(t) * u;
-    final x = rho * math.sin(a);
-    final y = -rho * math.cos(a);
-    final s = cam.storage;
-    final w = s[3] * x + s[7] * y + s[15];
-    final p = MatrixUtils.transformPoint(cam, Offset(x, y)) + centre;
-    final br = u * 0.05 / w;
-
-    // Contact shadow on the surface, squashed by the tilt.
-    canvas.save();
-    canvas.translate(p.dx, p.dy);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(br * 0.15, br * 0.2),
-        width: br * 2.1,
-        height: br * 1.0,
-      ),
-      Paint()
-        ..color = const Color(0xFF000000).withValues(alpha: 0.4)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, br * 0.35),
-    );
-    canvas.restore();
-
-    // The sphere stays an unprojected circle, lifted by its own radius.
-    final c = p.translate(0, -br * 0.8);
+    final p = Offset(rho * math.sin(a), -rho * math.cos(a));
     canvas.drawCircle(
-      c,
+      p.translate(br * 0.2, br * 0.3),
       br,
       Paint()
-        ..shader = ui.Gradient.radial(
-          c.translate(-br * 0.35, -br * 0.4),
-          br * 1.5,
-          [
-            const Color(0xFFFFFFFF),
-            const Color(0xFFE6E3DA),
-            const Color(0xFF9C9A93),
-          ],
-          const [0, 0.5, 1],
-        ),
+        ..color = const Color(0xFF000000).withValues(alpha: 0.5)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, br * 0.5),
     );
+    canvas.drawCircle(p, br, Paint()..color = tokens.text);
   }
 
   @override
   bool shouldRepaint(WheelPainter old) =>
-      old.t != t || old.plan != plan || old.tokens != tokens;
+      old.t != t ||
+      old.plan != plan ||
+      old.tokens != tokens ||
+      old.glow != glow ||
+      old.restOffset != restOffset;
 }

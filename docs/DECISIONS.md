@@ -144,6 +144,11 @@ One line per finding we chose not to fix.
 - **A2, wait for a durable disk acknowledgement before spinning** (major): `SharedPreferencesAsync` writes through `cfprefsd` on iOS (survives an app crash), DataStore on Android (completes after the disk write) and synchronous localStorage on web. The remaining gap is power loss mid-write, which no app-level change closes.
 - **A9, seed field counts characters as the engine does** (minor): the field counts what the player sees and the engine counts code points, so a seed of skin-toned emoji can show under 64 and still be refused. Save shows "Use 1 to 64 characters", so nothing is lost.
 - **A7, perspective-aware vertical fit in the wheel painter** (minor): the sheet always sizes the wheel box to the wheel's projected aspect, so the extreme wide-and-short case doesn't occur.
+- **Redesign, white numbers on red and green pockets** (minor): 3.9:1 and 3.5:1. Grid numbers are 20 pt, which counts as large text, so 3:1 applies.
+- **Redesign, announce refusals through a live region** (minor): refusals are already announced to VoiceOver, and a second channel would read them twice.
+- **Redesign, breathing glow could stall tests that wait for settling** (major): the tests use bounded pumps or close the sheet first, and all pass.
+- **Redesign, a table test stacks 6,170 on Red** (major): Red is an outside bet with a 10,000 limit, so the fixture is valid.
+- **Redesign, four "companion change not in this batch" questions** (critical): the token roles, `ActionBar` countdown parameters, `VerifyScreen.passes` and `TableLayout.onPressChanged` are all in the same change, and the analyzer and tests confirm it compiles.
 
 ## D15. Real-world robustness
 
@@ -158,3 +163,62 @@ One line per finding we chose not to fix.
 **Options.** (a) Off, the plain 2.70% European game. (b) On, which halves the edge on even-money bets to 1.35%.
 **Choice.** **(b)**, on by default. Players can turn it off in the rules sheet during betting.
 **Why.** It's the better deal for the player, which fits Offsuit's "love card games, hate scams" stance. It's also the rule SPEC recommends for v1 over En Prison.
+
+## D17. Betting countdown and auto-spin
+
+**Context.** Chirag asked for a time limit on betting, with the wheel spinning on its own when it runs out. SPEC notes that online tables replace the dealer's "No more bets" call with a timer or a Spin button.
+**Options.** (a) A fixed timer that runs every round, even on an empty table. (b) A countdown (15 s at first, now 20 s; see below) that starts with the first chip, keeps running as more chips go down, and resets if the table is cleared. Spin still works at any time.
+**Choice.** **(b)**. The countdown pauses while a sheet is open or the app is in the background, and lives in the table screen, not the engine.
+**Why.** An empty table has nothing to spin, and the engine refuses to lock one anyway. Starting at the first chip gives a steady pace without rushing someone who is reading the rules. Pausing under sheets and in the background stops the wheel from opening on top of another screen or while the player is away. Keeping the timer out of the engine leaves the game rules and their tests untouched.
+
+## D18. Flat 2D wheel
+
+**Context.** The 2.5D perspective wheel squashed the far side, so half the numbers were hard to read on a phone.
+**Choice.** A flat, top-down wheel. Numbers sit in a band clear of the ball track, the ball lands in an inner pocket band and never covers a number, and the winning pocket gets an outline. SpinPlan and its angle convention are unchanged.
+**Why.** Readability beats depth here. Players need to see where the ball landed, and that matters for trust.
+
+## D19. Midnight Velvet visual direction
+
+**Context.** After seeing the quiet slate table on device, Chirag asked for a vibrant, premium casino look with real animations. The quiet direction read as flat and unfinished for a demo meant to impress.
+**Choice.** "Midnight Velvet": a midnight-indigo background with a soft violet glow, emerald felt under the grid, ruby and indigo-ink pockets, and gold as the single accent (Spin, the selected chip, the wheel rim, win moments). Casino chips get edge inserts and a small stack. Motion: chips drop in when thrown, the selected chip lifts in the rack, the Spin button shimmers, the balance counts up and down, the wheel has a ball trail and a glowing winning pocket, and wins get a gold particle burst. Reduced motion turns all of it off.
+**Why.** It still avoids every Offsuit asset and keeps one accent colour, so it stays clean. Readability rules (number sizes, 44 pt targets, contrast) are unchanged.
+
+## D20. Private Salon visual direction (replaces D19)
+
+**Context.** Chirag reviewed Midnight Velvet on device: "looks cheap, like a betting app". The purple glow, neon felt, gold glows, shimmer and confetti are the visual language of high-pressure betting apps, the opposite of Offsuit's anti-casino stance.
+**Choice.** "Private Salon": warm near-black, bottle-green felt, oxblood and ivory, with brass used only as hairlines and on the one primary button. Chips are matte. Balance and result numbers use serif numerals, labels are small letterspaced uppercase, and there are no glows. Motion is quiet and critically damped: chips settle, the winning pocket gets a brass outline, and a win sends out one hairline ring instead of confetti.
+**Why.** Restraint reads as premium and trustworthy, which suits a pitch to a studio whose tagline is about hating scams. The D17 countdown, D18 flat wheel and the honest pointer all carry over.
+
+## D21. Soft night: designed to sit next to Offsuit's own games (replaces D19 and D20)
+
+**Context.** The demo has to win a reply from Offsuit's lead designer. Their apps are pure black with soft grey cards, very large radii, a huge thin-weight balance, pastel gradient accents with black text, a sage win colour, sentence case and no casino tropes. Felt, brass, plaques and glows read as "doesn't get us".
+**Choice.** A palette of our own in that spirit, with none of their assets or exact colours (D8): a black background, #161618 cards, pastel chips with black labels, and a lavender-to-mint gradient only on Spin and Next round. Balance and result numbers are thin. The signature is a Dynamic Island-style round capsule that morphs between last result, countdown, "No more bets" and the result with its net. Blur appears only on the floating bottom control layer. Wins get pastel confetti and a haptic.
+**Why.** The prototype pitches "I can ship your queued Roulette". It should look like it already belongs in their lineup, so the reviewer sees a teammate rather than a vendor.
+
+## D22. European rules stay, even for a US-based studio
+
+**Context.** Offsuit is US-based, so Chirag asked whether to use American double-zero rules.
+**Options.** (a) European single zero (2.70%, or 1.35% on even money with La Partage). (b) American 0 and 00 (5.26%, top line 7.89%). (c) A toggle between the two.
+**Choice.** **(a)**, confirmed by Chirag on 2026-12-13. American is offered as a follow-up in the outreach email, not built.
+**Why.** With play chips the house edge earns nothing and only makes the game worse for the player, which clashes with Offsuit's "hate scams" stance. European is also the global default.
+
+## D23. QA and customer-test triage
+
+**Context.** A full QA sweep (16 hand-checked rounds, kills at every stage, limits, fairness, accessibility sizes) and a first-time-customer session, both on device.
+**Fixed.**
+- Net-zero rounds read "±0" or "Broke even" instead of "Even".
+- Thousands separators everywhere, and compact chip labels round instead of truncating.
+- The betting window is 20 s, with "Spin · 14s".
+- Rebet only works on an empty table, and Double is disabled when it can't be covered.
+- Plain-language fairness with an Advanced disclosure. The client seed is renamed "Your lucky phrase", and the main-screen hash becomes a "Fair" chip.
+- A first-use coach card and a "How to place bets" section.
+- The result sheet scrolls at the largest accessibility text sizes.
+- Toasts are announced to VoiceOver.
+- The history popover no longer moves the table.
+- The disclaimer wording now matches SPEC.
+
+**Won't fix in the prototype.**
+- A chip on a split or corner sits on the line and partly covers the neighbouring numbers. That's inherent to the layout, and real tables do the same.
+- Undo history and the selected chip are not restored after a relaunch. The bets themselves are restored.
+- VoiceOver can place straight and outside bets, but not line bets (splits, corners, streets). Custom semantic actions are a follow-up.
+- The next server seed sits in local storage, so someone with file access could predict spins. That's acceptable for an offline play-money demo. A real build would keep seeds on a server.

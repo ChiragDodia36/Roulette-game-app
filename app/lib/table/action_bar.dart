@@ -8,13 +8,27 @@ import '../theme/tokens.dart';
 class ActionBar extends StatelessWidget {
   /// Creates the bar. [onSpin] runs when Spin is tapped; the screen does the
   /// rest (lock, animate, settle).
-  const ActionBar({super.key, required this.controller, required this.onSpin});
+  const ActionBar({
+    super.key,
+    required this.controller,
+    required this.onSpin,
+    this.autoSpinIn,
+    this.autoSpinProgress = 1,
+  });
 
   /// Source of table state and the action handlers.
   final GameController controller;
 
   /// Called once per spin when Spin is tapped.
   final VoidCallback onSpin;
+
+  /// Time left before the table spins on its own, or null when no countdown
+  /// is running. Shown in the Spin label.
+  final Duration? autoSpinIn;
+
+  /// Fraction of the betting window left (1 down to 0), drawn as the thin bar
+  /// along the bottom of the Spin button while [autoSpinIn] is set.
+  final double autoSpinProgress;
 
   @override
   Widget build(BuildContext context) {
@@ -33,24 +47,41 @@ class ActionBar extends StatelessWidget {
               children: [
                 _TextAction(
                   label: 'Undo',
+                  icon: Icons.undo_rounded,
                   onTap: can && s.table.canUndo ? controller.undo : null,
                 ),
                 _TextAction(
                   label: 'Clear',
+                  icon: Icons.delete_outline_rounded,
                   onTap: can && !empty ? controller.clear : null,
                 ),
                 _TextAction(
                   label: 'Double',
-                  onTap: can && !empty ? controller.doubleBets : null,
+                  icon: null,
+                  glyph: '×2',
+                  // Doubling needs as many free chips as are on the table.
+                  onTap: can && !empty && s.available >= s.table.total
+                      ? controller.doubleBets
+                      : null,
                 ),
                 _TextAction(
                   label: 'Rebet',
-                  onTap: can && s.lastBets.isNotEmpty ? controller.rebet : null,
+                  icon: Icons.replay_rounded,
+                  // Only on an empty table, so a rebet can never stack silently.
+                  onTap: can && empty && s.lastBets.isNotEmpty
+                      ? controller.rebet
+                      : null,
                 ),
               ],
             ),
-            const SizedBox(height: Space.s),
-            _SpinButton(idle: idle, canSpin: can && !empty, onSpin: onSpin),
+            const SizedBox(height: Space.xs),
+            _SpinButton(
+              idle: idle,
+              canSpin: can && !empty,
+              onSpin: onSpin,
+              autoSpinIn: autoSpinIn,
+              autoSpinProgress: autoSpinProgress,
+            ),
           ],
         );
       },
@@ -58,11 +89,20 @@ class ActionBar extends StatelessWidget {
   }
 }
 
-/// Pressed-on-pointer-down wrapper: a quick darken while the finger is down.
+/// Icon over a small label; ivory when enabled, dim when not.
 class _TextAction extends StatefulWidget {
-  const _TextAction({required this.label, required this.onTap});
+  const _TextAction({
+    required this.label,
+    required this.icon,
+    this.glyph,
+    required this.onTap,
+  });
 
   final String label;
+  final IconData? icon;
+
+  /// Text glyph drawn in place of [icon].
+  final String? glyph;
   final VoidCallback? onTap;
 
   @override
@@ -79,7 +119,9 @@ class _TextActionState extends State<_TextAction> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final enabled = widget.onTap != null;
+    final ink = t.text.withValues(alpha: enabled ? 1 : 0.3);
     return Expanded(
       child: Semantics(
         button: true,
@@ -106,21 +148,42 @@ class _TextActionState extends State<_TextAction> {
               behavior: HitTestBehavior.opaque,
               onTap: widget.onTap,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
+                constraints: const BoxConstraints(minHeight: 48),
                 child: _FocusRing(
                   show: _focus,
-                  child: Center(
-                    child: AnimatedOpacity(
-                      opacity: !enabled ? 0.4 : (_down ? 0.6 : 1),
-                      duration: const Duration(milliseconds: 100),
-                      curve: Curves.easeOut,
+                  radius: Radii.button,
+                  child: AnimatedOpacity(
+                    opacity: _down ? 0.6 : 1,
+                    duration: const Duration(milliseconds: 100),
+                    curve: Curves.easeOut,
+                    child: Center(
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: Text(
-                          widget.label,
-                          style: TypeScale.button.copyWith(
-                            color: context.tokens.text,
-                          ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              height: 22,
+                              child: widget.icon != null
+                                  ? Icon(widget.icon, size: 20, color: ink)
+                                  : Text(
+                                      widget.glyph!,
+                                      style: TextStyle(
+                                        fontSize: 18,
+                                        height: 1.2,
+                                        fontWeight: FontWeight.w600,
+                                        color: ink,
+                                      ),
+                                    ),
+                            ),
+                            Text(
+                              widget.label,
+                              style: TypeScale.caption.copyWith(
+                                fontSize: 11,
+                                color: ink,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -135,13 +198,15 @@ class _TextActionState extends State<_TextAction> {
   }
 }
 
-/// Full-width Spin button. Disables itself on the first tap (R7) and re-arms
+/// Full-width Spin pill. Disables itself on the first tap (R7) and re-arms
 /// once the controller is idle in the betting phase again.
 class _SpinButton extends StatefulWidget {
   const _SpinButton({
     required this.idle,
     required this.canSpin,
     required this.onSpin,
+    required this.autoSpinIn,
+    required this.autoSpinProgress,
   });
 
   /// Betting phase and not busy.
@@ -150,12 +215,16 @@ class _SpinButton extends StatefulWidget {
   /// Idle, ready and the table has chips.
   final bool canSpin;
   final VoidCallback onSpin;
+  final Duration? autoSpinIn;
+  final double autoSpinProgress;
 
   @override
   State<_SpinButton> createState() => _SpinButtonState();
 }
 
 class _SpinButtonState extends State<_SpinButton> {
+  static const double _radius = 999;
+
   bool _pressed = false;
   bool _down = false;
   bool _focus = false;
@@ -180,11 +249,22 @@ class _SpinButtonState extends State<_SpinButton> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final enabled = widget.canSpin && !_pressed;
-    final label = widget.idle && !_pressed ? 'Spin' : 'Spinning…';
+    final left = widget.autoSpinIn;
+    final counting = enabled && left != null;
+    final secs = counting ? (left.inMilliseconds / 1000).ceil() : 0;
+    // Empty table: a quiet raised pill instead of a dimmed gradient.
+    final empty = widget.idle && !_pressed && !widget.canSpin;
+    final label = empty
+        ? 'Place a bet to spin'
+        : widget.idle && !_pressed
+        ? (counting ? 'Spin · ${secs}s' : 'Spin')
+        : 'Spinning…';
     return Semantics(
       button: true,
       enabled: enabled,
-      label: label,
+      label: counting
+          ? 'Spin, auto-spins in $secs ${secs == 1 ? 'second' : 'seconds'}'
+          : label,
       excludeSemantics: true,
       onTap: enabled ? _tap : null,
       child: FocusableActionDetector(
@@ -206,7 +286,7 @@ class _SpinButtonState extends State<_SpinButton> {
             behavior: HitTestBehavior.opaque,
             onTap: enabled ? _tap : null,
             child: AnimatedOpacity(
-              opacity: enabled ? 1 : 0.4,
+              opacity: enabled || empty ? 1 : 0.5,
               duration: const Duration(milliseconds: 100),
               child: AnimatedScale(
                 scale: _down ? 0.97 : 1,
@@ -214,20 +294,62 @@ class _SpinButtonState extends State<_SpinButton> {
                 curve: Curves.easeOut,
                 child: _FocusRing(
                   show: _focus,
-                  inset: true, // ink on the chalk fill, so it shows
-                  child: Container(
-                    width: double.infinity,
-                    height: 56,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: t.chalk,
-                      borderRadius: BorderRadius.circular(Radii.button),
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        label,
-                        style: TypeScale.button.copyWith(color: t.ink),
+                  inset: true, // black on the pastel fill, so it shows
+                  radius: _radius,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(_radius),
+                    child: AnimatedSwitcher(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 200),
+                      child: Container(
+                        key: ValueKey(empty),
+                        width: double.infinity,
+                        height: 54,
+                        alignment: Alignment.center,
+                        decoration: empty
+                            ? BoxDecoration(color: t.cardRaised)
+                            : BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [t.accent, t.accentEnd],
+                                ),
+                              ),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  label,
+                                  style: TypeScale.button.copyWith(
+                                    color: empty ? t.text2 : t.ink,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (counting)
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                height: 2,
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: FractionallySizedBox(
+                                    widthFactor: widget.autoSpinProgress.clamp(
+                                      0.0,
+                                      1.0,
+                                    ),
+                                    heightFactor: 1,
+                                    child: ColoredBox(
+                                      color: t.ink.withValues(alpha: 0.2),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -247,19 +369,21 @@ class _FocusRing extends StatelessWidget {
     required this.show,
     required this.child,
     this.inset = false,
+    this.radius = Radii.button,
   });
 
   final bool show;
 
   /// Draw in ink inside a light button instead of in the text colour.
   final bool inset;
+  final double radius;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
     position: DecorationPosition.foreground,
     decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(Radii.button),
+      borderRadius: BorderRadius.circular(radius),
       border: show
           ? Border.all(
               color: inset ? context.tokens.ink : context.tokens.text,

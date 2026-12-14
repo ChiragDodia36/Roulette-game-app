@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:roulette_engine/roulette_engine.dart';
 
-/// Colour tokens for the quiet table palette (ARCHITECTURE.md §11).
+/// Colour tokens for the "Soft night" palette (DECISIONS D21).
 ///
 /// Reach them from the widget tree with `context.tokens`.
 final class RouletteTokens extends ThemeExtension<RouletteTokens> {
@@ -23,27 +23,39 @@ final class RouletteTokens extends ThemeExtension<RouletteTokens> {
     required this.chip500,
     required this.chip1k,
     required this.highlight,
+    required this.bgGlow,
+    required this.felt,
+    required this.feltDeep,
+    required this.gold,
+    required this.goldDeep,
+    required this.win,
   });
 
-  /// The dark slate palette from §11.
+  /// Midnight indigo, emerald felt, ruby and gold.
   static const RouletteTokens dark = RouletteTokens(
-    bg: Color(0xFF0F1626),
-    surface: Color(0xFF18233A),
-    line: Color(0xFF2A3756),
-    text: Color(0xFFEEF2F8),
-    text2: Color(0xFF8C9AB5),
-    pocketRed: Color(0xFFD94F4F),
-    pocketBlack: Color(0xFF232A3A),
-    pocketGreen: Color(0xFF2E8B6A),
-    chalk: Color(0xFFEEF2F8),
-    ink: Color(0xFF0F1626),
-    chip10: Color(0xFF5B7DB1),
-    chip50: Color(0xFF3A9C8F),
-    chip100: Color(0xFFE9E4D8),
-    chip500: Color(0xFF8E5BA8),
-    chip1k: Color(0xFFD8A24A),
-    // Text at 18% alpha (0x2E / 0xFF is about 0.18).
-    highlight: Color(0x2EEEF2F8),
+    bg: Color(0xFF000000),
+    surface: Color(0xFF161618),
+    line: Color(0xFF2A2A2D),
+    text: Color(0xFFFFFFFF),
+    text2: Color(0xFF8A8A8E),
+    pocketRed: Color(0xFFE5484D),
+    pocketBlack: Color(0xFF2A2A2D),
+    pocketGreen: Color(0xFF3E9B6B),
+    chalk: Color(0xFFC9C2FF),
+    ink: Color(0xFF000000),
+    chip10: Color(0xFFA8D8FF),
+    chip50: Color(0xFFB9F0C9),
+    chip100: Color(0xFFFFFFFF),
+    chip500: Color(0xFFD4C4FF),
+    chip1k: Color(0xFFFFD99A),
+    // White at 18% alpha.
+    highlight: Color(0x2EFFFFFF),
+    bgGlow: Color(0xFF000000),
+    felt: Color(0xFF161618),
+    feltDeep: Color(0xFF232326),
+    gold: Color(0xFFC9C2FF),
+    goldDeep: Color(0xFFBDF0DA),
+    win: Color(0xFF7BD8A6),
   );
 
   /// Screen background.
@@ -94,6 +106,36 @@ final class RouletteTokens extends ThemeExtension<RouletteTokens> {
   /// Covered-number preview overlay.
   final Color highlight;
 
+  /// Centre colour of the screen background glow.
+  final Color bgGlow;
+
+  /// Table felt, centre of its gradient.
+  final Color felt;
+
+  /// Table felt, edge of its gradient.
+  final Color feltDeep;
+
+  /// Gold accent: Spin button, selected chip ring, rails.
+  final Color gold;
+
+  /// Darker end of the gold gradient.
+  final Color goldDeep;
+
+  /// Positive amounts and wins.
+  final Color win;
+
+  /// Start of the pastel accent gradient (lavender), alias of [gold].
+  Color get accent => gold;
+
+  /// End of the pastel accent gradient (mint), alias of [goldDeep].
+  Color get accentEnd => goldDeep;
+
+  /// Inset card behind the table and grouped lists (alias of [felt]).
+  Color get card => felt;
+
+  /// Raised fill inside a card: outside bets, rows (alias of [feltDeep]).
+  Color get cardRaised => feltDeep;
+
   /// Colour of the pocket for [number] (green for 0, otherwise red or black).
   Color pocketColor(int number) => switch (EuropeanWheel.colorOf(number)) {
     PocketColor.red => pocketRed,
@@ -117,11 +159,7 @@ final class RouletteTokens extends ThemeExtension<RouletteTokens> {
   ///
   /// Throws [ArgumentError] for any other value.
   Color chipLabelColor(int value) => switch (value) {
-    10 => text,
-    50 => ink,
-    100 => ink,
-    500 => text,
-    1000 => ink,
+    10 || 50 || 100 || 500 || 1000 => ink,
     _ => throw ArgumentError.value(value, 'value', 'not a chip denomination'),
   };
 
@@ -143,6 +181,12 @@ final class RouletteTokens extends ThemeExtension<RouletteTokens> {
     Color? chip500,
     Color? chip1k,
     Color? highlight,
+    Color? bgGlow,
+    Color? felt,
+    Color? feltDeep,
+    Color? gold,
+    Color? goldDeep,
+    Color? win,
   }) {
     return RouletteTokens(
       bg: bg ?? this.bg,
@@ -161,6 +205,12 @@ final class RouletteTokens extends ThemeExtension<RouletteTokens> {
       chip500: chip500 ?? this.chip500,
       chip1k: chip1k ?? this.chip1k,
       highlight: highlight ?? this.highlight,
+      bgGlow: bgGlow ?? this.bgGlow,
+      felt: felt ?? this.felt,
+      feltDeep: feltDeep ?? this.feltDeep,
+      gold: gold ?? this.gold,
+      goldDeep: goldDeep ?? this.goldDeep,
+      win: win ?? this.win,
     );
   }
 
@@ -187,6 +237,12 @@ final class RouletteTokens extends ThemeExtension<RouletteTokens> {
       chip500: Color.lerp(chip500, other.chip500, t)!,
       chip1k: Color.lerp(chip1k, other.chip1k, t)!,
       highlight: Color.lerp(highlight, other.highlight, t)!,
+      bgGlow: Color.lerp(bgGlow, other.bgGlow, t)!,
+      felt: Color.lerp(felt, other.felt, t)!,
+      feltDeep: Color.lerp(feltDeep, other.feltDeep, t)!,
+      gold: Color.lerp(gold, other.gold, t)!,
+      goldDeep: Color.lerp(goldDeep, other.goldDeep, t)!,
+      win: Color.lerp(win, other.win, t)!,
     );
   }
 }

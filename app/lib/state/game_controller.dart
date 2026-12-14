@@ -259,14 +259,20 @@ final class GameController extends ChangeNotifier {
   }
 
   void _refuse(RoundException e, {String? emptyMessage}) {
-    final remaining = _n(e.remaining ?? 0);
+    final left = e.remaining ?? 0;
+    final remaining = _n(left);
     final limit = _n(e.limit ?? 0);
     _say(switch (e.error) {
       RoundError.insufficientBalance =>
         'Not enough chips. You have $remaining available.',
       RoundError.spotLimit =>
-        'Max $limit on this bet. $remaining more allowed.',
-      RoundError.tableLimit => 'Table max is $limit. $remaining more allowed.',
+        left <= 0
+            ? 'Limit reached on this bet.'
+            : 'Max $limit on this bet. $remaining more allowed.',
+      RoundError.tableLimit =>
+        left <= 0
+            ? 'Table limit reached.'
+            : 'Table max is $limit. $remaining more allowed.',
       RoundError.belowMinimum => 'Minimum bet is $limit.',
       RoundError.emptyTable => emptyMessage ?? 'Place a bet first.',
       RoundError.nothingToRebet => 'No previous bets to repeat.',

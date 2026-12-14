@@ -37,6 +37,19 @@ class VerifyScreen extends StatelessWidget {
         '--nonce ${r.nonce} --pocket ${r.pocket}';
   }
 
+  /// Whether [r] passes both checks: the seed matches its commitment and
+  /// recomputes to the recorded pocket.
+  static bool passes(RoundRecord r) {
+    final v = FairRng.verify(
+      serverSeedHex: r.serverSeedHex,
+      commitmentHex: r.commitment,
+      clientSeed: r.clientSeed,
+      nonce: r.nonce,
+      claimedPocket: r.pocket,
+    );
+    return v.hashMatches && v.pocketMatches;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -52,6 +65,35 @@ class VerifyScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(Space.l),
         children: [
+          Center(
+            child: Text(
+              passes(record) ? 'Matches ✓' : "Doesn't match",
+              style: TextStyle(
+                color: passes(record) ? t.win : t.pocketRed,
+                fontSize: 34,
+                fontWeight: FontWeight.w300,
+              ),
+            ),
+          ),
+          const SizedBox(height: Space.s),
+          Text(
+            passes(record)
+                ? 'Spin ${record.nonce} came out exactly as it was locked '
+                      'in before you bet.'
+                : 'Spin ${record.nonce} does not match what was locked in '
+                      'before you bet.',
+            textAlign: TextAlign.center,
+            style: TypeScale.body.copyWith(color: t.text2),
+          ),
+          const SizedBox(height: Space.xl),
+          Text(
+            'The details',
+            style: TypeScale.body.copyWith(
+              color: t.text,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: Space.m),
           _ResultRow(
             ok: result.hashMatches,
             title: 'Hash matches commitment',
@@ -70,8 +112,8 @@ class VerifyScreen extends StatelessWidget {
           const SizedBox(height: Space.xl),
           _Field(label: 'Server seed (revealed)', value: record.serverSeedHex),
           _Field(label: 'Commitment', value: record.commitment),
-          _Field(label: 'Client seed', value: record.clientSeed),
-          _Field(label: 'Nonce', value: '${record.nonce}'),
+          _Field(label: 'Your lucky phrase', value: record.clientSeed),
+          _Field(label: 'Spin number', value: '${record.nonce}'),
           _Field(label: 'Pocket', value: '${record.pocket}'),
           const SizedBox(height: Space.l),
           SizedBox(

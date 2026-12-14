@@ -333,6 +333,16 @@ void main() {
     },
   );
 
+  test('a full spot says the limit is reached, not "0 more allowed"', () async {
+    final c = await _open(MemoryBacking());
+    c.selectChip(1000);
+    for (var i = 0; i < 5; i++) {
+      c.place(BetSpot.straight(7));
+    }
+    c.place(BetSpot.straight(7));
+    expect(c.message, 'Limit reached on this bet.');
+  });
+
   test(
     'rebet with no previous bets says so and each refusal bumps messageId',
     () async {

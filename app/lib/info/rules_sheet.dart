@@ -115,6 +115,23 @@ class _RulesBody extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    _Heading('How to place bets'),
+                    const SizedBox(height: Space.s),
+                    for (final line in const [
+                      'Tap a number to bet on it.',
+                      'Tap the line between numbers for a split or corner.',
+                      'Tap › for a whole row.',
+                      'Outside bets: tap Red, Black, Odd, Even, a dozen or a '
+                          'column.',
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: Space.xs),
+                        child: Text(
+                          line,
+                          style: TypeScale.body.copyWith(color: t.text2),
+                        ),
+                      ),
+                    const SizedBox(height: Space.xl),
                     _Heading('Payouts'),
                     for (final name in _payoutOrder)
                       _PayoutRow(
@@ -136,9 +153,11 @@ class _RulesBody extends StatelessWidget {
                     ),
                     const SizedBox(height: Space.s),
                     Text(
-                      'When zero wins, even-money bets get half back. '
-                      'Odd stakes round down. House edge on those bets '
-                      'drops from 2.70% to 1.35%.',
+                      state.laPartage
+                          ? 'When zero wins, even-money bets get half back. '
+                                'Odd stakes round down. House edge on those '
+                                'bets drops from 2.70% to 1.35%.'
+                          : 'Off: even-money bets lose in full on zero.',
                       style: TypeScale.body.copyWith(color: t.text2),
                     ),
                     const SizedBox(height: Space.s),
@@ -147,6 +166,14 @@ class _RulesBody extends StatelessWidget {
                           ? 'House edge: 2.70%, or 1.35% on even money'
                           : 'House edge: 2.70% on every bet',
                       style: TypeScale.body.copyWith(color: t.text),
+                    ),
+                    const SizedBox(height: Space.xl),
+                    _Heading('Betting time'),
+                    const SizedBox(height: Space.s),
+                    Text(
+                      'Betting closes 20 seconds after your first chip, then '
+                      'the wheel spins on its own. Tap Spin to go sooner.',
+                      style: TypeScale.body.copyWith(color: t.text2),
                     ),
                     const SizedBox(height: Space.xl),
                     _Heading('Last numbers'),
@@ -211,21 +238,24 @@ class _PayoutRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final count = spot.pockets.length;
+    // A Wrap, not a Row: at huge text sizes the value drops below the name
+    // instead of squeezing it into per-letter breaks.
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Space.s),
-      child: Row(
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runSpacing: Space.xs,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(name, style: TypeScale.body.copyWith(color: t.text)),
-                Text(
-                  count == 1 ? '1 number' : '$count numbers',
-                  style: TypeScale.caption.copyWith(color: t.text2),
-                ),
-              ],
-            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name, style: TypeScale.body.copyWith(color: t.text)),
+              Text(
+                count == 1 ? '1 number' : '$count numbers',
+                style: TypeScale.caption.copyWith(color: t.text2),
+              ),
+            ],
           ),
           Text(
             '${spot.payoutRatio} to 1',

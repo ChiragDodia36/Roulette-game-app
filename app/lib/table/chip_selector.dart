@@ -3,8 +3,9 @@ import 'package:flutter/services.dart';
 
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
+import 'casino_chip.dart';
 
-/// Row of the five chip values. The selected chip wears a ring; chips the
+/// Row of the five chips. The selected chip grows and wears a white ring; chips the
 /// balance can't cover are dimmed but still tappable, so the controller can
 /// explain why they're refused.
 class ChipSelector extends StatelessWidget {
@@ -57,9 +58,7 @@ class _Chip extends StatefulWidget {
 }
 
 class _ChipState extends State<_Chip> {
-  static const double _face = 48;
-  static const double _gap = 3;
-  static const double _ring = 2.5;
+  static const double _face = 44;
 
   bool _down = false;
   bool _focus = false;
@@ -72,10 +71,13 @@ class _ChipState extends State<_Chip> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final v = widget.value;
-    final label = v == 1000 ? '1K' : '$v';
+    final sel = widget.selected;
+    final d = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 250);
     return Semantics(
       button: true,
-      selected: widget.selected,
+      selected: sel,
       label: 'Chip $v',
       excludeSemantics: true,
       onTap: widget.onTap,
@@ -96,49 +98,43 @@ class _ChipState extends State<_Chip> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTap,
-            child: AnimatedOpacity(
-              opacity: widget.affordable ? 1 : 0.4,
-              duration: const Duration(milliseconds: 150),
-              child: AnimatedScale(
-                scale: _down ? 0.97 : 1,
-                duration: const Duration(milliseconds: 100),
-                curve: Curves.easeOut,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  curve: Curves.easeOut,
-                  padding: const EdgeInsets.all(_gap),
-                  // Selection is the solid ring; keyboard focus adds a
-                  // second, outer ring so it shows on the selected chip too.
-                  foregroundDecoration: _focus
-                      ? BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: t.text2,
-                            width: 2,
-                            strokeAlign: BorderSide.strokeAlignOutside,
-                          ),
-                        )
-                      : null,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: widget.selected ? t.text : Colors.transparent,
-                      width: _ring,
-                    ),
-                  ),
-                  child: Container(
-                    width: _face,
-                    height: _face,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: t.chipColor(v),
-                    ),
-                    child: Text(
-                      label,
-                      style: TypeScale.button.copyWith(
-                        color: t.chipLabelColor(v),
+            child: SizedBox(
+              width: 56,
+              height: 56,
+              child: Center(
+                child: AnimatedOpacity(
+                  opacity: widget.affordable ? 1 : 0.35,
+                  duration: d,
+                  child: AnimatedScale(
+                    scale: (sel ? 1.12 : 1) * (_down ? 0.97 : 1),
+                    duration: _down && d > Duration.zero
+                        ? const Duration(milliseconds: 100)
+                        : d,
+                    curve: Curves.easeOutBack,
+                    child: AnimatedContainer(
+                      duration: d,
+                      curve: Curves.easeOutCubic,
+                      padding: const EdgeInsets.all(3),
+                      // Selection is the white ring; keyboard focus adds an
+                      // outer one so it shows on the selected chip too.
+                      foregroundDecoration: _focus
+                          ? BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: t.text2,
+                                width: 2,
+                                strokeAlign: BorderSide.strokeAlignOutside,
+                              ),
+                            )
+                          : null,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: sel ? t.text : Colors.transparent,
+                          width: 2,
+                        ),
                       ),
+                      child: CasinoChip(value: v, diameter: _face),
                     ),
                   ),
                 ),
