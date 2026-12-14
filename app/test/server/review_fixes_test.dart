@@ -82,6 +82,8 @@ final class _HookStore implements AccountStore {
   Future<({int balance, List<int> lastResults})?> loadSnapshot() =>
       inner.loadSnapshot();
   @override
+  Future<void> clearSnapshot() => inner.clearSnapshot();
+  @override
   Future<void> saveSnapshot(int b, List<int> r) {
     onSaveSnapshot?.call();
     return inner.saveSnapshot(b, r);

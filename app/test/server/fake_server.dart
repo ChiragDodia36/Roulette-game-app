@@ -50,6 +50,7 @@ final class FakeAccount {
   final List<int> results = [];
   RoundResponse? unacked;
   final Map<String, RoundResponse> settled = {};
+  final Map<String, String> fingerprints = {};
   final Map<String, TopupResponse> topups = {};
 
   String get commitment => FairRng.commitment(seed);
@@ -286,6 +287,7 @@ final class FakeServer {
     );
     a.unacked = res;
     a.settled[r.roundId] = res;
+    a.fingerprints[r.roundId] = jsonEncode(r.toJson());
     return res;
   }
 
@@ -367,16 +369,18 @@ final class FakeServer {
     if (rec.method == 'POST' && p == '/v1/devices/recover') {
       final phrase = (rec.json! as Map)['phrase'];
       final old = _accounts.values.where((a) => a.phrase == phrase);
-      if (old.isEmpty) throw _Err(404, ApiErrorCode.unknown, 'Unknown phrase.');
-      final src = old.first;
+      if (old.isEmpty) {
+        throw _Err(
+          401,
+          ApiErrorCode.unauthenticated,
+          'No account for that phrase.',
+        );
+      }
+      // The new token points at the SAME account state as the original.
+      final a = old.first;
       final token = base64Url
           .encode(List<int>.generate(32, (_) => _rng.nextInt(256)))
           .replaceAll('=', '');
-      final a =
-          FakeAccount(src.deviceId, token, src.phrase, src.balance, src.seed)
-            ..nonce = src.nonce
-            ..clientSeed = src.clientSeed
-            ..unacked = src.unacked;
       _accounts[token] = a;
       return _json(
         200,
@@ -405,6 +409,13 @@ final class FakeServer {
       final prior = a.settled[r.roundId];
       final RoundResponse res;
       if (prior != null) {
+        if (a.fingerprints[r.roundId] != jsonEncode(r.toJson())) {
+          throw _Err(
+            409,
+            ApiErrorCode.roundInProgress,
+            'That round id was used for a different request.',
+          );
+        }
         res = prior; // idempotent replay by roundId
       } else {
         if (r.rulesetId != ruleset.id) {
@@ -470,7 +481,7 @@ final class FakeServer {
       return http.Response('', 204);
     }
     if (rec.method == 'DELETE' && p == '/v1/me') {
-      _accounts.remove(a.token);
+      _accounts.removeWhere((_, v) => identical(v, a));
       return http.Response('', 204);
     }
     throw _Err(404, ApiErrorCode.unknown, 'Not found.');

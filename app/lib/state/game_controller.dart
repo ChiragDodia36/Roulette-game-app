@@ -8,6 +8,7 @@ import 'package:roulette_protocol/roulette_protocol.dart';
 
 import '../net/account_store.dart';
 import '../net/api_client.dart';
+import '../version.dart' as version;
 import 'game_store.dart';
 
 part 'server_game_controller.dart';
@@ -82,6 +83,32 @@ final class GameController extends ChangeNotifier {
 
   /// Tries the server again. Does nothing on device.
   Future<void> retry() async {}
+
+  /// The saved recovery phrase of a server game; null on device.
+  String? get recoveryPhrase => null;
+
+  /// Moves a server account to this device from its recovery phrase. Returns
+  /// true on success. Always false on device.
+  Future<bool> restore(String phrase) async => false;
+
+  /// Erases the player's data and starts over. Returns true when it is gone;
+  /// otherwise a [message] says why not. On device it resets the saved game.
+  Future<bool> deleteData() async {
+    if (_busy || !_ready) return false;
+    final fresh = GameState.initial(_seeds);
+    try {
+      await _enqueue(fresh);
+    } on Object {
+      _whisper('Couldn\'t erase your data. Try again.');
+      return false;
+    }
+    _timer?.cancel();
+    _state = fresh;
+    _needsResume = false;
+    _chip = 10;
+    notifyListeners();
+    return true;
+  }
 
   /// Whether [chip] fits in the available balance.
   bool canAfford(int chip) => chip <= _state.available;
@@ -226,6 +253,12 @@ final class GameController extends ChangeNotifier {
 
   static const _staleMessage =
       'This game changed in another tab. Reload to continue.';
+
+  /// Sets [message] without a toast, for a screen that shows it itself.
+  void _whisper(String text) {
+    _message = text;
+    notifyListeners();
+  }
 
   void _say(String text) {
     _message = text;

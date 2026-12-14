@@ -36,6 +36,9 @@ abstract interface class AccountStore {
 
   /// Saves the last known [balance] and [lastResults].
   Future<void> saveSnapshot(int balance, List<int> lastResults);
+
+  /// Forgets the saved snapshot.
+  Future<void> clearSnapshot();
 }
 
 /// [AccountStore] on shared preferences.
@@ -142,6 +145,9 @@ final class PrefsAccountStore implements AccountStore {
   }
 
   @override
+  Future<void> clearSnapshot() => _p.remove(_snapshot);
+
+  @override
   Future<void> saveSnapshot(int balance, List<int> lastResults) => _p.setString(
     _snapshot,
     jsonEncode({'balance': balance, 'lastResults': lastResults}),
@@ -186,6 +192,9 @@ final class MemoryAccountStore implements AccountStore {
 
   @override
   Future<({int balance, List<int> lastResults})?> loadSnapshot() async => _snap;
+
+  @override
+  Future<void> clearSnapshot() async => _snap = null;
 
   @override
   Future<void> saveSnapshot(int balance, List<int> lastResults) async =>

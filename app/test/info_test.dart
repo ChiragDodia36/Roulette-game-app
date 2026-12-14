@@ -25,7 +25,7 @@ Widget _themed(Widget child) => MaterialApp(
 
 void main() {
   group('IntroScreen', () {
-    testWidgets('shows the disclaimer and calls onContinue on Start playing', (
+    testWidgets('shows the age text and calls onContinue on confirm', (
       tester,
     ) async {
       var continued = 0;
@@ -33,11 +33,11 @@ void main() {
         _themed(IntroScreen(onContinue: () => continued++)),
       );
 
-      expect(find.text(_disclaimer), findsOneWidget);
-      expect(find.text('Start playing'), findsOneWidget);
+      expect(find.text(ageText), findsOneWidget);
+      expect(find.text("I'm 18 or older"), findsOneWidget);
       expect(continued, 0);
 
-      await tester.tap(find.text('Start playing'));
+      await tester.tap(find.text("I'm 18 or older"));
       expect(continued, 1);
     });
   });
@@ -56,15 +56,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Start playing'), findsOneWidget);
+      expect(find.text("I'm 18 or older"), findsOneWidget);
       expect(find.text('TABLE'), findsNothing);
 
-      await tester.tap(find.text('Start playing'));
+      await tester.tap(find.text("I'm 18 or older"));
       await tester.pumpAndSettle();
 
       expect(written, isTrue);
       expect(find.text('TABLE'), findsOneWidget);
-      expect(find.text('Start playing'), findsNothing);
+      expect(find.text("I'm 18 or older"), findsNothing);
     });
 
     testWidgets('a seen intro goes straight to the table', (tester) async {
@@ -78,7 +78,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('TABLE'), findsOneWidget);
-      expect(find.text('Start playing'), findsNothing);
+      expect(find.text("I'm 18 or older"), findsNothing);
     });
 
     testWidgets('an unreadable flag shows the intro instead of crashing', (
@@ -93,7 +93,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Start playing'), findsOneWidget);
+      expect(find.text("I'm 18 or older"), findsOneWidget);
     });
 
     testWidgets('a failed write still lets the player in', (tester) async {
@@ -106,7 +106,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Start playing'));
+      await tester.tap(find.text("I'm 18 or older"));
       await tester.pumpAndSettle();
 
       expect(find.text('TABLE'), findsOneWidget);

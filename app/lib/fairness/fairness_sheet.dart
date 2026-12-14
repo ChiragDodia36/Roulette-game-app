@@ -193,7 +193,7 @@ class _FairnessBodyState extends State<_FairnessBody> {
                       'result alone. Changing it starts a new seed.',
                   trailing: TextButton(
                     onPressed: canEdit
-                        ? () => _editSeed(context, controller)
+                        ? () => editLuckyPhrase(context, controller)
                         : null,
                     child: const Text('Edit'),
                   ),
@@ -505,7 +505,8 @@ class _RoundRow extends StatelessWidget {
   }
 }
 
-Future<void> _editSeed(BuildContext context, GameController c) {
+/// Opens the lucky phrase dialog for [c].
+Future<void> editLuckyPhrase(BuildContext context, GameController c) {
   return showDialog<void>(
     context: context,
     builder: (_) => _SeedDialog(controller: c),

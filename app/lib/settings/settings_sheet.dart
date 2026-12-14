@@ -1,0 +1,354 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../fairness/fairness_sheet.dart';
+import '../state/game_controller.dart';
+import '../theme/tokens.dart';
+import '../version.dart';
+import 'recovery_sheets.dart';
+import 'settings_store.dart';
+
+/// Opens the Settings sheet. [autoSpin] is the current auto-spin value and
+/// [onAutoSpin] runs when the player flips it. [onReset] runs after "Delete my
+/// data" succeeds (the root app shows the gate again).
+Future<void> showSettingsSheet(
+  BuildContext context, {
+  required GameController controller,
+  required SettingsStore settings,
+  required bool autoSpin,
+  required ValueChanged<bool> onAutoSpin,
+  required VoidCallback onReset,
+}) => showPanel<void>(
+  context,
+  FractionallySizedBox(
+    heightFactor: 0.9,
+    child: _SettingsBody(
+      controller: controller,
+      settings: settings,
+      autoSpin: autoSpin,
+      onAutoSpin: onAutoSpin,
+      onReset: onReset,
+    ),
+  ),
+);
+
+class _SettingsBody extends StatefulWidget {
+  const _SettingsBody({
+    required this.controller,
+    required this.settings,
+    required this.autoSpin,
+    required this.onAutoSpin,
+    required this.onReset,
+  });
+
+  final GameController controller;
+  final SettingsStore settings;
+  final bool autoSpin;
+  final ValueChanged<bool> onAutoSpin;
+  final VoidCallback onReset;
+
+  @override
+  State<_SettingsBody> createState() => _SettingsBodyState();
+}
+
+class _SettingsBodyState extends State<_SettingsBody> {
+  late bool _auto = widget.autoSpin;
+
+  GameController get _c => widget.controller;
+
+  void _setAuto(bool on) {
+    setState(() => _auto = on);
+    widget.onAutoSpin(on);
+    widget.settings.saveAutoSpin(on).then<void>((_) {}, onError: (Object _) {});
+  }
+
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Delete your data?'),
+        content: Text(
+          _c.isServer
+              ? 'This erases your chips, your rounds and your recovery phrase '
+                    'from our server and this browser. It can\'t be undone.'
+              : 'This erases your chips and rounds from this device. '
+                    'It can\'t be undone.',
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final route = ModalRoute.of(context);
+    // A small dialog on top keeps the sheet from being dismissed meanwhile.
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const PopScope(
+          canPop: false,
+          child: AlertDialog(
+            content: Row(
+              children: [
+                SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: Space.l),
+                Text('Deleting\u2026'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final done = await _c.deleteData();
+    if (!done) {
+      navigator.pop(); // the progress dialog
+      final why = _c.message;
+      if (why != null) messenger.showSnackBar(SnackBar(content: Text(why)));
+      return;
+    }
+    var cleared = true;
+    try {
+      await widget.settings.clear();
+    } on Object {
+      cleared = false; // the server delete succeeded, so the gate still returns
+    }
+    navigator.pop(); // the progress dialog
+    // Close this sheet, not whatever is on top.
+    if (route != null && route.isActive) navigator.removeRoute(route);
+    if (!cleared) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Some settings couldn\'t be cleared.')),
+      );
+    }
+    widget.onReset();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Scaffold(
+      backgroundColor: t.surface,
+      body: ListenableBuilder(
+        listenable: _c,
+        builder: (context, _) => ListView(
+          padding: const EdgeInsets.all(Space.l),
+          children: [
+            const PanelHeader('Settings'),
+            const SizedBox(height: Space.m),
+            _Group(
+              title: 'Play',
+              rows: [
+                _Row(
+                  title: 'Auto-spin',
+                  subtitle: 'Spins 20 s after your first bet.',
+                  trailing: Switch.adaptive(
+                    value: _auto,
+                    activeTrackColor: t.accent,
+                    onChanged: _setAuto,
+                  ),
+                  onTap: () => _setAuto(!_auto),
+                ),
+                _Row(
+                  title: 'Lucky phrase',
+                  value: _c.state.fairness.clientSeed,
+                  chevron: true,
+                  onTap: () => editLuckyPhrase(context, _c),
+                ),
+              ],
+            ),
+            if (_c.isServer)
+              _Group(
+                title: 'Your account',
+                rows: [
+                  _Row(
+                    title: 'Recovery phrase',
+                    chevron: _c.recoveryPhrase != null,
+                    value: _c.recoveryPhrase == null ? 'Loading\u2026' : null,
+                    onTap: _c.recoveryPhrase == null
+                        ? null
+                        : () => showRecoveryPhraseSheet(context, _c),
+                  ),
+                  _Row(
+                    title: 'Use a recovery phrase',
+                    chevron: true,
+                    onTap: () => showRestoreSheet(context, _c),
+                  ),
+                ],
+              ),
+            _Group(
+              title: 'Data',
+              rows: [_Row(title: 'Delete my data', onTap: _delete)],
+            ),
+            _Group(
+              title: 'About',
+              rows: [
+                _Row(title: 'Version', value: appVersion),
+                _Row(
+                  title: 'Licences',
+                  chevron: true,
+                  onTap: () => showLicensePage(
+                    context: context,
+                    applicationName: 'Tableside',
+                    applicationVersion: appVersion,
+                  ),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.s),
+              child: Text(
+                'Play chips only. No real money, no prizes.',
+                textAlign: TextAlign.center,
+                style: TypeScale.caption.copyWith(color: t.text2),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A small heading over a rounded card of rows.
+class _Group extends StatelessWidget {
+  const _Group({required this.title, required this.rows});
+
+  final String title;
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.l),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: Space.xs, bottom: Space.s),
+            child: Text(
+              title,
+              style: TypeScale.caption.copyWith(color: t.text2),
+            ),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: t.cardRaised,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              children: [
+                for (var i = 0; i < rows.length; i++) ...[
+                  if (i > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(left: Space.l),
+                      child: Container(height: 1, color: t.line),
+                    ),
+                  rows[i],
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One settings row: a title, an optional subtitle and a value or control on
+/// the right. At least 56 pt tall.
+class _Row extends StatelessWidget {
+  const _Row({
+    required this.title,
+    this.subtitle,
+    this.value,
+    this.trailing,
+    this.chevron = false,
+    this.onTap,
+  });
+
+  final String title;
+  final String? subtitle;
+  final String? value;
+  final Widget? trailing;
+  final bool chevron;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Semantics(
+      button: onTap != null,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: Space.l,
+              vertical: Space.s,
+            ),
+            child: Row(
+              children: [
+                Flexible(
+                  flex: value == null ? 1 : 0,
+                  fit: value == null ? FlexFit.tight : FlexFit.loose,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TypeScale.body.copyWith(color: t.text),
+                      ),
+                      if (subtitle != null)
+                        Text(
+                          subtitle!,
+                          style: TypeScale.caption.copyWith(color: t.text2),
+                        ),
+                    ],
+                  ),
+                ),
+                if (value != null)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: Space.m),
+                      child: Text(
+                        value!,
+                        maxLines: 1,
+                        textAlign: TextAlign.end,
+                        overflow: TextOverflow.ellipsis,
+                        style: TypeScale.body.copyWith(color: t.text2),
+                      ),
+                    ),
+                  ),
+                ?trailing,
+                if (chevron)
+                  Padding(
+                    padding: const EdgeInsets.only(left: Space.xs),
+                    child: Icon(Icons.chevron_right, size: 22, color: t.text2),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

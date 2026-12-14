@@ -1,39 +1,78 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'info/intro_screen.dart';
+import 'settings/recovery_sheets.dart';
+import 'settings/settings_store.dart';
+import 'state/game_controller.dart';
 import 'theme/app_theme.dart';
 import 'theme/tokens.dart';
 
-/// Preference key: true once the player has seen the intro.
-const String _introSeenKey = 'roulette.introSeen';
+/// What the table needs from the root app: the settings and a way back to
+/// the 18+ gate after the player's data is deleted.
+class AppSession extends InheritedWidget {
+  /// Creates the scope around [child].
+  const AppSession({
+    super.key,
+    required this.settings,
+    required this.reset,
+    required super.child,
+  });
 
-/// Root widget: theme, intro gate, then [home].
+  /// Where the player's choices are kept.
+  final SettingsStore settings;
+
+  /// Shows the 18+ gate again.
+  final VoidCallback reset;
+
+  /// The nearest scope, or null when the table runs without the root app.
+  static AppSession? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppSession>();
+
+  @override
+  bool updateShouldNotify(AppSession old) =>
+      settings != old.settings || reset != old.reset;
+}
+
+/// Root widget: theme, 18+ gate, then [home].
 ///
-/// The intro shows on first launch only. Storage is [prefs] by default; tests
-/// can replace it with [readSeen] and [writeSeen]. If reading fails the intro
-/// shows, and if writing fails the player still gets in.
+/// The gate shows until the player confirms, and is remembered in [settings]
+/// (`tableside.ageOk`). Tests can replace that with [readSeen] and
+/// [writeSeen]. If reading fails the gate shows, and if writing fails the
+/// player still gets in. With a server [controller] the gate also offers
+/// "I have a recovery phrase".
 class RouletteApp extends StatefulWidget {
   /// Creates the app. [home] is the table screen, built by `main.dart`.
   const RouletteApp({
     super.key,
     required this.home,
+    this.controller,
+    this.settings,
     this.prefs,
     this.readSeen,
     this.writeSeen,
   });
 
-  /// The table screen, shown after the intro.
+  /// The table screen, shown after the gate.
   final Widget home;
 
-  /// Preferences that hold the intro flag. Defaults to a new
+  /// The game behind [home]. Needed for restoring a recovery phrase from the
+  /// gate and for starting over after "Delete my data".
+  final GameController? controller;
+
+  /// Where the gate flag and settings live. Defaults to preferences.
+  final SettingsStore? settings;
+
+  /// Preferences for the default [settings]. Defaults to a new
   /// [SharedPreferencesAsync].
   final SharedPreferencesAsync? prefs;
 
-  /// Reads whether the intro was seen. Replaces [prefs] when set (for tests).
+  /// Reads whether the gate was passed. Replaces [settings] when set.
   final Future<bool> Function()? readSeen;
 
-  /// Records that the intro was seen. Replaces [prefs] when set (for tests).
+  /// Records that the gate was passed. Replaces [settings] when set.
   final Future<void> Function()? writeSeen;
 
   @override
@@ -45,7 +84,13 @@ enum _Stage { loading, intro, home }
 
 class _RouletteAppState extends State<RouletteApp> {
   final ThemeData _theme = appTheme();
+  late final SettingsStore _settings =
+      widget.settings ?? PrefsSettingsStore(prefs: widget.prefs);
   _Stage _stage = _Stage.loading;
+
+  /// True once the controller was started for this pass through the gate. No
+  /// server request happens before the player confirms they are 18 or older.
+  bool _started = false;
 
   @override
   void initState() {
@@ -53,18 +98,16 @@ class _RouletteAppState extends State<RouletteApp> {
     _load();
   }
 
-  SharedPreferencesAsync get _prefs => widget.prefs ?? SharedPreferencesAsync();
-
   Future<bool> _readSeen() async {
     final read = widget.readSeen;
     if (read != null) return read();
-    return (await _prefs.getBool(_introSeenKey)) ?? false;
+    return _settings.loadAgeOk();
   }
 
   Future<void> _writeSeen() async {
     final write = widget.writeSeen;
     if (write != null) return write();
-    await _prefs.setBool(_introSeenKey, true);
+    await _settings.saveAgeOk(true);
   }
 
   Future<void> _load() async {
@@ -75,7 +118,16 @@ class _RouletteAppState extends State<RouletteApp> {
       // Unreadable flag: show the intro again rather than crash.
       seen = false;
     }
-    if (mounted) setState(() => _stage = seen ? _Stage.home : _Stage.intro);
+    if (!mounted) return;
+    setState(() => _stage = seen ? _Stage.home : _Stage.intro);
+    if (seen) _start();
+  }
+
+  void _start() {
+    if (_started) return;
+    _started = true;
+    final c = widget.controller;
+    if (c != null) unawaited(c.init());
   }
 
   Future<void> _onContinue() async {
@@ -84,7 +136,21 @@ class _RouletteAppState extends State<RouletteApp> {
     } on Object {
       // Not saved, so the intro returns next launch. Never block play on it.
     }
+    _start();
     if (mounted) setState(() => _stage = _Stage.home);
+  }
+
+  Future<void> _restoreFromGate(BuildContext context) async {
+    final c = widget.controller;
+    if (c == null) return;
+    final ok = await showRestoreSheet(context, c, fromGate: true);
+    if (!ok) return;
+    await _onContinue();
+  }
+
+  void _reset() {
+    _started = false;
+    if (mounted) setState(() => _stage = _Stage.intro);
   }
 
   @override
@@ -94,22 +160,31 @@ class _RouletteAppState extends State<RouletteApp> {
         key: const ValueKey('loading'),
         backgroundColor: RouletteTokens.dark.bg,
       ),
-      _Stage.intro => IntroScreen(
+      _Stage.intro => Builder(
         key: const ValueKey('intro'),
-        onContinue: _onContinue,
+        builder: (context) => IntroScreen(
+          onContinue: _onContinue,
+          onRestore: widget.controller?.isServer == true
+              ? () => _restoreFromGate(context)
+              : null,
+        ),
       ),
       _Stage.home => KeyedSubtree(
         key: const ValueKey('home'),
         child: widget.home,
       ),
     };
-    return MaterialApp(
-      title: 'Tableside Roulette',
-      theme: _theme,
-      debugShowCheckedModeBanner: false,
-      home: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 250),
-        child: screen,
+    return AppSession(
+      settings: _settings,
+      reset: _reset,
+      child: MaterialApp(
+        title: 'Tableside Roulette',
+        theme: _theme,
+        debugShowCheckedModeBanner: false,
+        home: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 250),
+          child: screen,
+        ),
       ),
     );
   }

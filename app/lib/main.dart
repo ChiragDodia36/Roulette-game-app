@@ -23,6 +23,10 @@ Future<void> main() async {
           api: TablesideApi(Uri.parse(_apiUrl)),
           accounts: PrefsAccountStore(),
         );
-  runApp(RouletteApp(home: TableScreen(controller: controller)));
-  await controller.init();
+  runApp(
+    RouletteApp(
+      controller: controller,
+      home: TableScreen(controller: controller),
+    ),
+  );
 }

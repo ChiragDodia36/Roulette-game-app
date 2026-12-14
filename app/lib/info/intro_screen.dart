@@ -2,25 +2,74 @@ import 'package:flutter/material.dart';
 
 import '../theme/tokens.dart';
 
-/// The disclaimer shown on the intro and in the rules, word for word.
+/// The line under the gate's promises.
+const String ageText =
+    'Tableside is a roulette simulation for adults (18+). '
+    'Play chips only. No real money, no prizes.';
+
+/// The disclaimer shown in the rules, word for word.
 const String disclaimerText =
     'Tableside is a free roulette simulation for entertainment. '
     'Play chips only: no real money, no prizes, nothing to buy.';
 
-/// First-run screen: what the app is, its promises and the disclaimer.
+/// The 18+ gate shown on first launch: what the app is, its promises and the
+/// age acknowledgement.
 ///
-/// The "Start playing" button calls [onContinue]. The caller decides what
-/// happens next (the root app stores the flag and shows the table).
-class IntroScreen extends StatelessWidget {
-  /// Creates the intro. [onContinue] runs when the player taps Start playing.
-  const IntroScreen({super.key, required this.onContinue});
+/// "I'm 18 or older" calls [onContinue]; the caller decides what happens next
+/// (the root app stores the flag and shows the table). "Leave" shows a quiet
+/// adults-only message with a way back; nothing is stored. [onRestore], when
+/// given, adds "I have a recovery phrase" (server games only).
+class IntroScreen extends StatefulWidget {
+  /// Creates the gate. [onContinue] runs when the player confirms they are 18
+  /// or older.
+  const IntroScreen({super.key, required this.onContinue, this.onRestore});
 
-  /// Called when the player taps "Start playing".
+  /// Called when the player taps "I'm 18 or older".
   final VoidCallback onContinue;
+
+  /// Called when the player taps "I have a recovery phrase". Null hides it.
+  final VoidCallback? onRestore;
+
+  @override
+  State<IntroScreen> createState() => _IntroScreenState();
+}
+
+class _IntroScreenState extends State<IntroScreen> {
+  bool _left = false;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    if (_left) {
+      return Scaffold(
+        backgroundColor: t.bg,
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.xl),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      'Tableside is for adults only.',
+                      textAlign: TextAlign.center,
+                      style: TypeScale.sheetTitle.copyWith(color: t.text),
+                    ),
+                  ),
+                  const SizedBox(height: Space.l),
+                  _GateLink(
+                    label: 'Back',
+                    onPressed: () => setState(() => _left = false),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: t.bg,
       body: SafeArea(
@@ -71,7 +120,7 @@ class IntroScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: Space.xl),
                       Text(
-                        disclaimerText,
+                        ageText,
                         style: TypeScale.caption.copyWith(color: t.text2),
                       ),
                       const SizedBox(height: Space.xl),
@@ -84,7 +133,7 @@ class IntroScreen extends StatelessWidget {
                 width: double.infinity,
                 height: 56,
                 child: FilledButton(
-                  onPressed: onContinue,
+                  onPressed: widget.onContinue,
                   style: FilledButton.styleFrom(
                     backgroundColor: t.chalk,
                     foregroundColor: t.ink,
@@ -93,13 +142,44 @@ class IntroScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(Radii.button),
                     ),
                   ),
-                  child: const Text('Start playing'),
+                  child: const Text('I\'m 18 or older'),
                 ),
               ),
-              const SizedBox(height: Space.xl),
+              const SizedBox(height: Space.s),
+              _GateLink(
+                label: 'Leave',
+                onPressed: () => setState(() => _left = true),
+              ),
+              if (widget.onRestore != null)
+                _GateLink(
+                  label: 'I have a recovery phrase',
+                  onPressed: widget.onRestore!,
+                ),
+              const SizedBox(height: Space.l),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A quiet full-width text button, 44 pt tall.
+class _GateLink extends StatelessWidget {
+  const _GateLink({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 44,
+      child: TextButton(
+        onPressed: onPressed,
+        style: TextButton.styleFrom(foregroundColor: context.tokens.text2),
+        child: Text(label, style: TypeScale.body),
       ),
     );
   }

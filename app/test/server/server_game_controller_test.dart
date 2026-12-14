@@ -54,6 +54,8 @@ final class _GatedStore implements AccountStore {
   @override
   Future<void> saveSnapshot(int balance, List<int> lastResults) =>
       inner.saveSnapshot(balance, lastResults);
+  @override
+  Future<void> clearSnapshot() => inner.clearSnapshot();
 }
 
 typedef _Seen = ({Duration d, bool waking, bool offline});

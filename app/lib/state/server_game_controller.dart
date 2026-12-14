@@ -29,7 +29,7 @@ final class ServerGameController extends GameController {
     required TablesideApi api,
     required AccountStore accounts,
     Future<void> Function(Duration) sleep = Future.delayed,
-    String appVersion = '0.1.0',
+    String appVersion = version.appVersion,
     Duration Function()? clock,
   }) : _api = api,
        _clock = clock,
@@ -64,9 +64,16 @@ final class ServerGameController extends GameController {
   /// A token the server rejected whose record could not be cleared.
   String? _expiredToken;
 
+  /// The recovery phrase of the saved account, for the Settings sheet.
+  String? _phrase;
+
   bool _offline = false;
   bool _waking = false;
   bool _connecting = false;
+  bool _starting = false;
+
+  /// True for the whole of a restore or delete: nothing reconnects meanwhile.
+  bool _changingAccount = false;
 
   /// True once a session was read, so the offline snapshot isn't needed.
   bool _synced = false;
@@ -101,10 +108,25 @@ final class ServerGameController extends GameController {
   bool get isServer => true;
 
   @override
+  String? get recoveryPhrase => _phrase;
+
+  @override
   bool get connected => _synced;
 
   @override
   Future<void> init() async {
+    // A second call while starting, connecting or connected changes nothing,
+    // so it can never fetch a session over a round already on the table.
+    if (_starting || _connecting || (_ready && _synced)) return;
+    _starting = true;
+    try {
+      await _init();
+    } finally {
+      _starting = false;
+    }
+  }
+
+  Future<void> _init() async {
     // Local and fast: show the table at once, then talk to the server.
     try {
       await _showSnapshot();
@@ -145,7 +167,7 @@ final class ServerGameController extends GameController {
   /// Steps 1 to 3 of launch: account, pending round, session. Sets [offline]
   /// and schedules another try when the server stays out of reach.
   Future<void> _connect() async {
-    if (_connecting) return;
+    if (_connecting || _changingAccount) return;
     _connecting = true;
     try {
       for (var fresh = true; ; fresh = false) {
@@ -205,6 +227,7 @@ final class ServerGameController extends GameController {
     if (_disposed) return;
     _setLink(offline: true, waking: false);
     _retryTimer?.cancel();
+    if (_changingAccount) return;
     final wait = retryAfter != null && retryAfter > _recheck
         ? retryAfter
         : _recheck;
@@ -221,6 +244,7 @@ final class ServerGameController extends GameController {
       // A stale record is replaced by the next sign-in.
     }
     _synced = false;
+    _phrase = null;
     _expiredToken = _api.token;
     _api.token = null;
     _say(_expiredMessage);
@@ -230,11 +254,13 @@ final class ServerGameController extends GameController {
     final saved = await _accounts.loadAccount();
     if (saved != null && saved.token != _expiredToken) {
       _api.token = saved.token;
+      _phrase = saved.phrase;
       return;
     }
     final made = await _retrying(_api.createDevice, budget: _firstOffline);
     await _accounts.saveAccount(made.device.token, made.phrase);
     _api.token = made.device.token;
+    _phrase = made.phrase;
   }
 
   /// Step 2 of launch: sends a round that was saved but never answered.
@@ -746,6 +772,187 @@ final class ServerGameController extends GameController {
     }
   }
 
+  // ---- account ----------------------------------------------------------
+
+  /// Stops background reconnecting and waits for a running connect, so an
+  /// account change never races it. False when disposed meanwhile.
+  Future<bool> _quiet() async {
+    _retryTimer?.cancel();
+    while (_connecting) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (_disposed) return false;
+    }
+    return !_disposed;
+  }
+
+  /// True when nothing may change the account: a round is on the wheel,
+  /// waiting for "Next round", or was sent and not answered.
+  Future<bool> _roundInFlight() async {
+    if (_state.phase != Phase.betting || _needsResume || _result != null) {
+      return true;
+    }
+    try {
+      return await _accounts.loadPending() != null;
+    } on Object {
+      return true; // unreadable: never assume nothing was sent
+    }
+  }
+
+  /// Leaves the link flags as they were before a failed account request.
+  void _afterFailure(bool wasOffline) {
+    _changingAccount = false;
+    if (wasOffline) {
+      _goOffline();
+    } else {
+      _setLink(offline: false, waking: false);
+    }
+  }
+
+  @override
+  Future<bool> restore(String phrase) async {
+    if (_busy) return false;
+    final words = normalizePhrase(phrase);
+    if (words.split(' ').length != 12) {
+      _whisper('Enter all 12 words.');
+      return false;
+    }
+    final wasOffline = _offline;
+    _busy = true; // before the first await: a second call is refused
+    _changingAccount = true;
+    notifyListeners();
+    try {
+      if (await _roundInFlight()) {
+        _whisper('Finish this round first.');
+        return false;
+      }
+      if (!await _quiet()) return false;
+      // A connection that finished during the wait may have left a round.
+      if (await _roundInFlight()) {
+        _afterFailure(wasOffline);
+        _whisper('Finish this round first.');
+        return false;
+      }
+      final DeviceCreated device;
+      try {
+        device = await _retrying(
+          () => _api.recover(words),
+          budget: _firstOffline,
+        );
+      } on _Disposed {
+        return false;
+      } on _GaveUp {
+        _afterFailure(wasOffline);
+        _whisper('Can\'t reach the table right now.');
+        return false;
+      } on ApiException catch (e) {
+        // A wrong phrase is a 401, but it never means our own account expired.
+        _afterFailure(wasOffline);
+        _whisper(
+          e.error.code == ApiErrorCode.unauthenticated
+              ? 'That phrase doesn\'t match an account.'
+              : 'Can\'t reach the table right now.',
+        );
+        return false;
+      }
+      try {
+        await _accounts.saveAccount(device.token, words);
+      } on Object {
+        _afterFailure(wasOffline);
+        _whisper('Couldn\'t save your account on this device. Try again.');
+        return false;
+      }
+      // Saved: switch in memory at once, so both always name the same account.
+      _api.token = device.token;
+      _phrase = words;
+      _expiredToken = null;
+      _synced = false;
+      _keep = null;
+      _replayReq = _replayRes = null;
+      _toAck = null;
+      _state = GameState.initial(() => List.filled(32, 0));
+      _state = _make(laPartage: _partage);
+      _setLink(offline: false, waking: false);
+      await _clearPending();
+      try {
+        await _accounts.clearSnapshot();
+      } on Object {
+        // A stale snapshot is overwritten by the first session.
+      }
+      // Before the first init the launch path connects instead.
+      _changingAccount = false;
+      if (_ready) await _connect();
+      if (_synced) _say('Welcome back. Your chips are here.');
+      return true;
+    } finally {
+      _changingAccount = false;
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  Future<bool> deleteData() async {
+    if (_busy || !_ready) return false;
+    final wasOffline = _offline;
+    _busy = true; // before the first await: a second call is refused
+    _changingAccount = true;
+    notifyListeners();
+    try {
+      if (await _roundInFlight()) {
+        _whisper('Finish this round first.');
+        return false;
+      }
+      if (!await _quiet()) return false;
+      // A connection that finished during the wait may have left a round.
+      if (await _roundInFlight()) {
+        _afterFailure(wasOffline);
+        _whisper('Finish this round first.');
+        return false;
+      }
+      const notDeleted =
+          'Couldn\'t reach the table, so nothing was deleted. Try again.';
+      try {
+        await _retrying(_api.deleteMe, budget: _firstOffline);
+      } on _Disposed {
+        return false;
+      } on _GaveUp {
+        _afterFailure(wasOffline);
+        _whisper(notDeleted);
+        return false;
+      } on ApiException catch (e) {
+        // Already gone counts as deleted.
+        if (e.error.code != ApiErrorCode.unauthenticated) {
+          _afterFailure(wasOffline);
+          _whisper(notDeleted);
+          return false;
+        }
+      }
+      try {
+        await _accounts.clearAccount();
+        await _accounts.saveLaPartage(true);
+      } on Object {
+        _whisper('Deleted on the server, but this device kept some data.');
+      }
+      _api.token = null;
+      _phrase = null;
+      _expiredToken = null;
+      _synced = false;
+      _keep = null;
+      _replayReq = _replayRes = null;
+      _toAck = null;
+      _partage = true;
+      _chip = 10;
+      _state = GameState.initial(() => List.filled(32, 0));
+      _state = _make(laPartage: true);
+      _setLink(offline: false, waking: false);
+      return true;
+    } finally {
+      _changingAccount = false;
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
   @override
   void setLaPartage(bool on) {
     super.setLaPartage(on);
@@ -755,6 +962,10 @@ final class ServerGameController extends GameController {
     }
   }
 }
+
+/// A recovery phrase as the server expects it: lower case, single spaces.
+String normalizePhrase(String raw) =>
+    raw.trim().toLowerCase().split(RegExp(r'\s+')).join(' ');
 
 /// Server states are never saved on device.
 final class _NoStore implements GameStore {

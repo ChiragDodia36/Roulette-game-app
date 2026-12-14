@@ -8,6 +8,9 @@ import 'package:roulette_engine/roulette_engine.dart';
 
 import '../fairness/fairness_sheet.dart';
 import '../info/rules_sheet.dart';
+import '../app.dart';
+import '../settings/settings_sheet.dart';
+import '../settings/settings_store.dart';
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
 import '../wheel/wheel_sheet.dart';
@@ -28,7 +31,11 @@ class TableScreen extends StatefulWidget {
     this.readCoachSeen,
     this.writeCoachSeen,
     this.clock,
+    this.settings,
   });
+
+  /// Where the auto-spin choice lives. Defaults to the root app's store.
+  final SettingsStore? settings;
 
   /// Monotonic time source for the betting countdown. Defaults to a
   /// [Stopwatch]; tests replace it with the test clock.
@@ -106,6 +113,44 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
 
   GameController get _c => widget.controller;
 
+  /// The player's auto-spin choice; null until they choose.
+  bool? _autoChoice;
+  bool _a11yNav = false;
+  SettingsStore? _store;
+
+  /// Auto-spin is on by default, except for screen-reader users who never
+  /// chose: a countdown that spins on its own is hard to follow.
+  bool get _autoSpin => _autoChoice ?? !_a11yNav;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _a11yNav = MediaQuery.accessibleNavigationOf(context);
+    if (_store == null) {
+      _store =
+          widget.settings ??
+          AppSession.maybeOf(context)?.settings ??
+          MemorySettingsStore();
+      _loadAutoSpin(_store!);
+    }
+  }
+
+  Future<void> _loadAutoSpin(SettingsStore store) async {
+    try {
+      final v = await store.loadAutoSpin();
+      if (!mounted || v == null || _autoChoice != null) return;
+      _autoChoice = v;
+      _syncCountdown();
+    } on Object {
+      // Unreadable: keep the default.
+    }
+  }
+
+  void _setAutoSpin(bool on) {
+    _autoChoice = on;
+    _syncCountdown();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -179,6 +224,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   /// empties or a spin begins.
   void _syncCountdown() {
     final armed =
+        _autoSpin &&
         _c.ready &&
         _c.state.phase == Phase.betting &&
         !_c.busy &&
@@ -382,6 +428,20 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                                     icon: Icons.info_outline,
                                     onPressed: () =>
                                         showRulesSheet(context, _c),
+                                  ),
+                                  _OutlineIcon(
+                                    tooltip: 'Settings',
+                                    icon: Icons.tune,
+                                    onPressed: () => showSettingsSheet(
+                                      context,
+                                      controller: _c,
+                                      settings: _store!,
+                                      autoSpin: _autoSpin,
+                                      onAutoSpin: _setAutoSpin,
+                                      onReset:
+                                          AppSession.maybeOf(context)?.reset ??
+                                          () {},
+                                    ),
                                   ),
                                 ],
                               ),
