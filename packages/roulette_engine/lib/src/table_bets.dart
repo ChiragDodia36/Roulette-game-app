@@ -79,6 +79,46 @@ final class TableLimits {
 
   /// The stack limit for [spot].
   int maxFor(BetSpot spot) => spot.isInside ? maxInsideSpot : maxOutsideSpot;
+
+  /// Plain JSON data for these limits.
+  Map<String, Object?> toJson() => {
+    'minChip': minChip,
+    'maxInsideSpot': maxInsideSpot,
+    'maxOutsideSpot': maxOutsideSpot,
+    'maxTable': maxTable,
+  };
+
+  /// Rebuilds limits from [toJson] output. Throws [FormatException] if
+  /// [json] is not a map or any field is missing, not an int or not positive.
+  static TableLimits fromJson(Object? json) {
+    if (json is! Map) throw FormatException('Limits must be a map', json);
+    int field(String k) {
+      final v = json[k];
+      if (v is! int || v <= 0) {
+        throw FormatException('Bad limit "$k"', v);
+      }
+      return v;
+    }
+
+    return TableLimits(
+      minChip: field('minChip'),
+      maxInsideSpot: field('maxInsideSpot'),
+      maxOutsideSpot: field('maxOutsideSpot'),
+      maxTable: field('maxTable'),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is TableLimits &&
+      other.minChip == minChip &&
+      other.maxInsideSpot == maxInsideSpot &&
+      other.maxOutsideSpot == maxOutsideSpot &&
+      other.maxTable == maxTable;
+
+  @override
+  int get hashCode =>
+      Object.hash(minChip, maxInsideSpot, maxOutsideSpot, maxTable);
 }
 
 /// Chips on the table this round. Stacks on one spot merge. Every successful

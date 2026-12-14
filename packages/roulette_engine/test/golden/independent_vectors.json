@@ -1,0 +1,145 @@
+{
+ "source": "Independent reference implementation (Python hmac + hashlib), not the Dart engine.",
+ "vectors": [
+  {
+   "serverSeedHex": "0fe1be0d7c78baa4701a3cbbfac862ffeed3bade1c2c8943297fcfedb179a470",
+   "commitment": "7db3d06432a114c80212da29a6567396e0042f193034ba8340d94c32ec04ac19",
+   "clientSeed": "bb5cca44",
+   "nonce": 0,
+   "pocket": 23
+  },
+  {
+   "serverSeedHex": "9c4cb7bdbb777003093e6e3e300eb449c2f1e9becb011091a254cf731be7d33e",
+   "commitment": "375a37d5033ede6b534a99b39abb1319c0ea91de5c6d223b996c430f5ea8d11f",
+   "clientSeed": "",
+   "nonce": 1,
+   "pocket": 3
+  },
+  {
+   "serverSeedHex": "091fbeed6cc96b6fce2e4fde6512d76180f076d35fae99eeb630ba7dd27ab837",
+   "commitment": "c140b14591482a8af6ea878e9ce9b9c29e62335afac2e91f6f4c609874beaaa2",
+   "clientSeed": "lucky",
+   "nonce": 2,
+   "pocket": 1
+  },
+  {
+   "serverSeedHex": "f340ed1e66f20d4cbca48e2688247877dca7037f4890432ee634274b05e1e4d9",
+   "commitment": "49ece647f5199392201345df74706f998bf885629e7a888b55b18cbe6811d985",
+   "clientSeed": "Your lucky phrase",
+   "nonce": 7,
+   "pocket": 12
+  },
+  {
+   "serverSeedHex": "63a7958e2b922088f8f50a22a5ad68be35c16fedd22eef3c18fcf87dd0b220aa",
+   "commitment": "bdd249c633229ef4ee6b047c789fc15b00a4f48c05e0f6c376c3267dcaa51fe5",
+   "clientSeed": "🍀🎲",
+   "nonce": 41,
+   "pocket": 19
+  },
+  {
+   "serverSeedHex": "487f6bc8f784ca9753c76076bb7d641547e0a1f4a70bf07b0a1a126a32159f77",
+   "commitment": "5e68a4e422935f170650629065631ac5d5d6ed7173f1fa9dc88b38617b8937d7",
+   "clientSeed": "مرحبا",
+   "nonce": 99,
+   "pocket": 31
+  },
+  {
+   "serverSeedHex": "0ed35079554ca156736b281a567e3cc7d5eccafb8cc9e7369ac8baa7c71b677b",
+   "commitment": "800da99692a5a76c633a075baf4837f6472171fe79c12fcf2634cd2637c40468",
+   "clientSeed": "שלום עולם",
+   "nonce": 1000,
+   "pocket": 25
+  },
+  {
+   "serverSeedHex": "2855809a1319465d2f140db62201e39e116e5306c0124d2a5896d484bd176f77",
+   "commitment": "962f13573502f93cd4eb92303edc9b47edd66f71dd222fb48ea86e9886cb169b",
+   "clientSeed": "naïve café",
+   "nonce": 12345,
+   "pocket": 6
+  },
+  {
+   "serverSeedHex": "e900a76b919d8b97654f5384c30ce844807648cec7adbd87716f222d6757685f",
+   "commitment": "a0ca2202c6e35160ef2b422cb1e1748d189d13933cf7d9b540cebd90bee8960c",
+   "clientSeed": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "nonce": 2147483647,
+   "pocket": 32
+  },
+  {
+   "serverSeedHex": "89d7fe62919c6cae7dd99526f5d33cf1939329fa154e8f18f530c2ea62a9873b",
+   "commitment": "27036ed0d47d792159942939e02275818ce2589405024c87f406075f9af36ece",
+   "clientSeed": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "nonce": 5,
+   "pocket": 27
+  },
+  {
+   "serverSeedHex": "2d6ad03b2fb36af20ab27a1868112fac75a04bebf90084b05ae1e83685de9129",
+   "commitment": "fb1e610cb4e89ac107426cd40ad8dc59724f9bdb29fcf1569d48d78f4c4a491c",
+   "clientSeed": "spaces  inside ",
+   "nonce": 3,
+   "pocket": 36
+  },
+  {
+   "serverSeedHex": "a2d3f081efb0cb0c7d8bae99236fb73a66b2723f449d35162180551cb44cbb10",
+   "commitment": "a7ecb1f04aafd02592afb177793bb5ce6e8db23cc5af553c5e9365de0d4b3a1f",
+   "clientSeed": "日本語のテキスト",
+   "nonce": 8,
+   "pocket": 18
+  },
+  {
+   "serverSeedHex": "2eac0de133640de396a785e5bfde887454194e5bf2c802095e6b8102ad52a814",
+   "commitment": "0291511d10df320deb6fa3cab1dc1a75600e6372fcf541aa3361fd47a9dc46d1",
+   "clientSeed": "x:y:z",
+   "nonce": 13,
+   "pocket": 2
+  },
+  {
+   "serverSeedHex": "4b7b70596f53347adad7a20d103c75eb7424b726355e9613dee9b3e8b43105fe",
+   "commitment": "27470445f08527a171c0ec7dc0053a8c8d5df93be000883ce91e13613a413b78",
+   "clientSeed": "0",
+   "nonce": 21,
+   "pocket": 33
+  },
+  {
+   "serverSeedHex": "6d4b43a83c2fdcad9a2536b65c3c6169f068ccf49314cfd2c01e7df2ab2042d1",
+   "commitment": "98e776267a25064e263654093c299a331acaa113ff26d82a2f7583a4739fccea",
+   "clientSeed": "-1",
+   "nonce": 34,
+   "pocket": 21
+  },
+  {
+   "serverSeedHex": "6579733928df5f839c9234b1ab485507391b28bf3848790e1ab0f93521c727d5",
+   "commitment": "0c14d91a3803dc6be194e5b006a4bf12d7de5bdfb820320ab7043a145adb2e75",
+   "clientSeed": "\\\"quote\"",
+   "nonce": 55,
+   "pocket": 29
+  },
+  {
+   "serverSeedHex": "86c3b216b69086d62b6ba0ae59d28281c2c5f0e30abfd7081872037ffa9e170c",
+   "commitment": "fba93205d876d5edef1aeefd648c84bbfacdb324ee85e5537ef486b613501f82",
+   "clientSeed": "tab\there",
+   "nonce": 89,
+   "pocket": 20
+  },
+  {
+   "serverSeedHex": "35627dcd221cbd01bddb865bfa654d5ce5d2cf386a0511bd88e4784e06ab96f5",
+   "commitment": "aa5aa9dd670477dfae4b7f7f5e90305776da3d3e7d957f7ffd92bedf2d065716",
+   "clientSeed": "Ünïcödé",
+   "nonce": 144,
+   "pocket": 21
+  },
+  {
+   "serverSeedHex": "a956294f53ad051eb16b6820c0dcf0746ede20670b1713000878a8a2dfab0057",
+   "commitment": "2a90a08d00bf6342b198da8b4cb95fab8d34068fbaf9447470d4c6e3d3fbaaea",
+   "clientSeed": "🇮🇳🇺🇸",
+   "nonce": 233,
+   "pocket": 10
+  },
+  {
+   "serverSeedHex": "cde03157275d9d86e4901ed8eb38ad7cddf3c4f370684f5f352f6e1d073cc19e",
+   "commitment": "82759a5dd265bb6ebd7a07b27dccfd2ad89d9a7dcacff1b5ad2f444595af24a8",
+   "clientSeed": "end",
+   "nonce": 377,
+   "pocket": 8
+  }
+ ]
+}

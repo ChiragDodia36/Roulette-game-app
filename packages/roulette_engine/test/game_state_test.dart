@@ -423,11 +423,14 @@ void main() {
         if (k == 'version' || j[k] == null || j[k] is List) continue;
         if (k == 'committed' || k == 'lastSettlement') continue;
         final removed = {...j}..remove(k);
-        expect(
-          () => gameStateFromJson(removed),
-          throwsFormatException,
-          reason: 'missing $k',
-        );
+        // rulesetId is optional: absent means eu-std-1.
+        if (k != 'rulesetId') {
+          expect(
+            () => gameStateFromJson(removed),
+            throwsFormatException,
+            reason: 'missing $k',
+          );
+        }
         expect(
           () => gameStateFromJson({...j, k: 'bogus'}),
           throwsFormatException,

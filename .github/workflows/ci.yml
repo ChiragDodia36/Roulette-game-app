@@ -32,6 +32,9 @@ jobs:
       - name: Engine tests
         working-directory: packages/roulette_engine
         run: dart test
+      - name: Protocol tests
+        working-directory: packages/roulette_protocol
+        run: dart test
       - name: App tests
         working-directory: app
         run: flutter test

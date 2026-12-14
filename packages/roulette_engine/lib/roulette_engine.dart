@@ -10,6 +10,7 @@ export 'src/game_state.dart'
 export 'src/game_state_json.dart'
     show schemaVersion, gameStateToJson, gameStateFromJson;
 export 'src/layout_resolver.dart' show resolveTap;
+export 'src/ruleset.dart' show Ruleset;
 export 'src/settlement.dart' show BetOutcome, Settlement, settle;
 export 'src/table_bets.dart'
     show RoundError, RoundException, TableLimits, TableBets;

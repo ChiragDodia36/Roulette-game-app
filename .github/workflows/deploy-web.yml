@@ -36,6 +36,7 @@ jobs:
       - name: Test
         run: |
           (cd packages/roulette_engine && dart test)
+          (cd packages/roulette_protocol && dart test)
           (cd app && flutter test)
       - name: Build web
         working-directory: app

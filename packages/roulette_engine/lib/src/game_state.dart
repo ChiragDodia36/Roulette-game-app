@@ -1,6 +1,7 @@
 import 'bet_spot.dart';
 import 'call_bets.dart';
 import 'fair_rng.dart';
+import 'ruleset.dart';
 import 'settlement.dart' as s;
 import 'settlement.dart' show Settlement;
 import 'table_bets.dart';
@@ -198,6 +199,7 @@ final class GameState {
     required this.lastSettlement,
     required List<int> history,
     required List<RoundRecord> rounds,
+    this.rulesetId = Ruleset.standardId,
   }) : lastBets = List.unmodifiable(lastBets),
        history = List.unmodifiable(history),
        rounds = List.unmodifiable(rounds);
@@ -233,6 +235,9 @@ final class GameState {
 
   /// Table limits.
   static const TableLimits limits = TableLimits.standard;
+
+  /// Id of the [Ruleset] this game is played under.
+  final String rulesetId;
 
   /// Current phase.
   final Phase phase;
@@ -293,6 +298,7 @@ final class GameState {
     lastSettlement: lastSettlement ?? this.lastSettlement,
     history: history ?? this.history,
     rounds: rounds ?? this.rounds,
+    rulesetId: rulesetId,
   );
 
   void _need(Phase p) {
@@ -483,6 +489,7 @@ final class GameState {
   @override
   bool operator ==(Object other) =>
       other is GameState &&
+      other.rulesetId == rulesetId &&
       other.phase == phase &&
       other.balance == balance &&
       other.table == table &&
@@ -496,6 +503,7 @@ final class GameState {
 
   @override
   int get hashCode => Object.hash(
+    rulesetId,
     phase,
     balance,
     table,

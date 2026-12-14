@@ -1,6 +1,7 @@
 import 'bet_spot.dart';
 import 'fair_rng.dart';
 import 'game_state.dart';
+import 'ruleset.dart';
 import 'settlement.dart';
 import 'table_bets.dart';
 
@@ -24,7 +25,7 @@ List<int> _unhex(Object? v) {
 /// Rejects a save whose stored values disagree with what [GameState.lock]
 /// and [GameState.settle] would have produced, so a tampered save can never
 /// settle on a pocket the seeds did not pick.
-GameState _checked(GameState s) {
+GameState _checked(GameState s, Ruleset rules) {
   void need(bool ok, String what) {
     if (!ok) throw FormatException('Inconsistent save: $what');
   }
@@ -47,8 +48,9 @@ GameState _checked(GameState s) {
       'pocket',
     );
     need(c.stake == c.bets.fold(0, (a, b) => a + b.amount), 'stake');
-    // Same placement rules as the live table (minimum chip, limits).
-    TableBets.empty.placeAll(c.bets, available: c.stake);
+    // Same placement rules as the live table, under the ruleset the round
+    // was saved with, so a later ruleset never invalidates an old save.
+    TableBets.empty.placeAll(c.bets, available: c.stake, limits: rules.limits);
     final f = s.fairness;
     if (s.phase == Phase.locked) {
       need(
@@ -66,7 +68,7 @@ GameState _checked(GameState s) {
     }
   }
   need(s.fairness.nonce >= 0, 'nonce');
-  need(s.balance >= 0, 'balance');
+  need(s.balance >= 0 && s.balance <= Ruleset.maxBalance, 'balance');
   need(s.fairness.serverSeed.length == 32, 'server seed');
   need(c == null || c.serverSeed.length == 32, 'server seed');
   for (final r in s.rounds) {
@@ -98,6 +100,7 @@ Map<String, Object?> gameStateToJson(GameState s) {
   final l = s.lastSettlement;
   return {
     'version': schemaVersion,
+    'rulesetId': s.rulesetId,
     'phase': (s.phase == Phase.spinning ? Phase.locked : s.phase).name,
     'balance': s.balance,
     'table': [for (final b in s.table.bets) _bet(b)],
@@ -151,8 +154,14 @@ Map<String, Object?> gameStateToJson(GameState s) {
 }
 
 /// Rebuilds a game from [gameStateToJson] output. Throws [FormatException]
-/// for a wrong version or any malformed field.
-GameState gameStateFromJson(Map<String, Object?> json) {
+/// for a wrong version, an unknown ruleset or any malformed field. A save
+/// without `rulesetId` is read as [Ruleset.standardId]. The save is checked
+/// against the ruleset it names, found with [rulesets] (default
+/// [Ruleset.byId]), never against a newer one.
+GameState gameStateFromJson(
+  Map<String, Object?> json, {
+  Ruleset? Function(String id) rulesets = Ruleset.byId,
+}) {
   try {
     if (json['version'] != schemaVersion) {
       throw FormatException('Unsupported save version', json['version']);
@@ -164,14 +173,23 @@ GameState gameStateFromJson(Map<String, Object?> json) {
     if (phase == Phase.spinning || (phase != Phase.betting) != (c != null)) {
       throw const FormatException('Inconsistent phase');
     }
+    final balance = json['balance'] as int;
+    final rulesetId = json['rulesetId'] ?? Ruleset.standardId;
+    final rules = rulesetId is String ? rulesets(rulesetId) : null;
+    if (rules == null) throw FormatException('Unknown ruleset', rulesetId);
     return _checked(
       GameState(
+        rulesetId: rules.id,
         phase: phase,
-        balance: json['balance'] as int,
+        balance: balance,
         // Same checks as live placement. Undo history is not saved, so the
         // restored table starts without it.
         table: TableBets.empty
-            .placeAll(_bets(json['table']), available: json['balance'] as int)
+            .placeAll(
+              _bets(json['table']),
+              available: balance,
+              limits: rules.limits,
+            )
             .withoutHistory(),
         lastBets: _bets(json['lastBets']),
         laPartage: json['laPartage'] as bool,
@@ -220,6 +238,7 @@ GameState gameStateFromJson(Map<String, Object?> json) {
             ),
         ],
       ),
+      rules,
     );
   } on FormatException {
     rethrow;
