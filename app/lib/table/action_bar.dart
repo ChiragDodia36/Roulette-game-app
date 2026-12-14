@@ -77,7 +77,12 @@ class ActionBar extends StatelessWidget {
             const SizedBox(height: Space.xs),
             _SpinButton(
               idle: idle,
-              canSpin: can && !empty,
+              canSpin: can && !empty && controller.connected,
+              blocked: controller.offline
+                  ? 'Offline'
+                  : controller.connected
+                  ? null
+                  : 'Connecting…',
               onSpin: onSpin,
               autoSpinIn: autoSpinIn,
               autoSpinProgress: autoSpinProgress,
@@ -204,6 +209,7 @@ class _SpinButton extends StatefulWidget {
   const _SpinButton({
     required this.idle,
     required this.canSpin,
+    this.blocked,
     required this.onSpin,
     required this.autoSpinIn,
     required this.autoSpinProgress,
@@ -214,6 +220,9 @@ class _SpinButton extends StatefulWidget {
 
   /// Idle, ready and the table has chips.
   final bool canSpin;
+
+  /// Why spinning is off even with chips down (e.g. offline), or null.
+  final String? blocked;
   final VoidCallback onSpin;
   final Duration? autoSpinIn;
   final double autoSpinProgress;
@@ -255,7 +264,7 @@ class _SpinButtonState extends State<_SpinButton> {
     // Empty table: a quiet raised pill instead of a dimmed gradient.
     final empty = widget.idle && !_pressed && !widget.canSpin;
     final label = empty
-        ? 'Place a bet to spin'
+        ? (widget.blocked ?? 'Place a bet to spin')
         : widget.idle && !_pressed
         ? (counting ? 'Spin · ${secs}s' : 'Spin')
         : 'Spinning…';

@@ -240,9 +240,14 @@ class _FairnessBodyState extends State<_FairnessBody> {
                 ),
                 const SizedBox(height: Space.s),
                 Text(
-                  'Right now Tableside runs on your device, so the device '
-                  'also makes the server seed. The code is open source, so '
-                  'you can check exactly how every spin is made.',
+                  controller.isServer
+                      ? 'Every spin is locked in on our server before you '
+                            'bet. After it lands, you get the key to check '
+                            'it.'
+                      : 'Right now Tableside runs on your device, so the '
+                            'device also makes the server seed. The code is '
+                            'open source, so you can check exactly how every '
+                            'spin is made.',
                   style: TypeScale.caption.copyWith(color: t.text2),
                 ),
               ],
@@ -533,14 +538,16 @@ class _SeedDialogState extends State<_SeedDialog> {
     return n >= 1 && n <= 64;
   }
 
-  void _save() {
+  Future<void> _save() async {
     // Checked here first, so the table never shows its own message too.
     if (!_valid) {
       setState(() => _error = 'Use 1 to 64 characters.');
       return;
     }
     final c = widget.controller;
-    if (c.setClientSeed(_field.text.trim())) {
+    final ok = await c.setClientSeed(_field.text.trim());
+    if (!mounted) return;
+    if (ok) {
       Navigator.of(context).pop();
     } else {
       setState(() => _error = c.message);

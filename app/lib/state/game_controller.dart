@@ -1,9 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:roulette_engine/roulette_engine.dart';
+import 'package:roulette_protocol/roulette_protocol.dart';
 
+import '../net/account_store.dart';
+import '../net/api_client.dart';
 import 'game_store.dart';
+
+part 'server_game_controller.dart';
 
 String _n(int v) {
   final s = v.abs().toString();
@@ -58,6 +65,23 @@ final class GameController extends ChangeNotifier {
 
   /// False until [init] has loaded the game; actions are ignored before then.
   bool get ready => _ready;
+
+  /// True when the server can't be reached; spinning is off. Always false for
+  /// the on-device game.
+  bool get offline => false;
+
+  /// True while a server request is slow to answer. Always false on device.
+  bool get waking => false;
+
+  /// False while a server game has no session yet; spinning, the auto-spin
+  /// countdown and free chips wait for it. Always true on device.
+  bool get connected => true;
+
+  /// True when rounds are played on the server.
+  bool get isServer => false;
+
+  /// Tries the server again. Does nothing on device.
+  Future<void> retry() async {}
 
   /// Whether [chip] fits in the available balance.
   bool canAfford(int chip) => chip <= _state.available;
@@ -115,7 +139,7 @@ final class GameController extends ChangeNotifier {
       _act((s) => s.doubleBets(), emptyMessage: 'Nothing to double.');
 
   /// Sets the client seed. Returns false (with a [message]) if it is invalid.
-  bool setClientSeed(String s) {
+  FutureOr<bool> setClientSeed(String s) {
     if (_busy || !_ready) return false;
     try {
       final next = _state.setClientSeed(s);

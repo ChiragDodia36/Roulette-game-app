@@ -182,6 +182,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         _c.ready &&
         _c.state.phase == Phase.betting &&
         !_c.busy &&
+        _c.connected &&
         _c.state.table.stacks.isNotEmpty;
     if (armed && _countdown == null) {
       _left = TableScreen.betWindow;
@@ -276,6 +277,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     }
     if (_coachVisible && _c.state.table.total > 0) _dismissCoach();
     _syncCountdown();
+    if (!_c.needsResume) _resumed = false;
     if (!_resumed && _c.ready && _c.needsResume) {
       _resumed = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -390,18 +392,37 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                                   children: [
                                     Expanded(
                                       child: Text(
-                                        s.canTopUp
+                                        _c.offline
+                                            ? 'You\'re offline. Your chips are safe.'
+                                            : _c.waking
+                                            ? 'Waking the table\u2026'
+                                            : s.canTopUp
                                             ? 'Out of chips'
                                             : onTable > 0
                                             ? '${_n(onTable)} on the table · '
-                                                  '${_n(s.available)} available'
+                                                  '${_n(s.available < 0 ? 0 : s.available)} available'
                                             : 'Tap a number to place a bet',
                                         style: TypeScale.caption.copyWith(
                                           color: t.text2,
                                         ),
                                       ),
                                     ),
-                                    if (s.canTopUp)
+                                    if (_c.offline && !_c.busy)
+                                      TextButton(
+                                        onPressed: _c.retry,
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: t.accent,
+                                          minimumSize: const Size(44, 44),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: Space.s,
+                                          ),
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          textStyle: TypeScale.caption,
+                                        ),
+                                        child: const Text('Try again'),
+                                      )
+                                    else if (s.canTopUp && _c.connected)
                                       TextButton(
                                         onPressed: _c.topUp,
                                         style: TextButton.styleFrom(
