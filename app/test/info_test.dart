@@ -166,6 +166,17 @@ void main() {
       },
     );
 
+    testWidgets('payout rows keep the label and the value apart', (
+      tester,
+    ) async {
+      await openSheet(tester);
+      final label = tester.getRect(find.text('Straight'));
+      final value = tester.getRect(find.text('35 to 1'));
+      expect(label.overlaps(value), isFalse);
+      expect(value.left - label.right, greaterThanOrEqualTo(8));
+      expect(value.right, greaterThan(label.right));
+    });
+
     testWidgets('La Partage is on by default and the switch turns it off', (
       tester,
     ) async {

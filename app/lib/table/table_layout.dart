@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:roulette_engine/roulette_engine.dart';
@@ -64,6 +65,7 @@ class _TableLayoutState extends State<TableLayout>
 
   /// Press position and the 500 ms long-press timer (preview only, no bet).
   Offset _downAt = Offset.zero;
+  bool _dragged = false;
   Timer? _longTimer;
   final ValueNotifier<bool> _long = ValueNotifier(false);
 
@@ -128,6 +130,13 @@ class _TableLayoutState extends State<TableLayout>
     if (!_long.value && (e.localPosition - _downAt).distance > 10) {
       _longTimer?.cancel();
     }
+    // A long drag is a scroll, never a bet: drop the spot. Twice the slop
+    // leaves room to slide onto a neighbouring line (half a cell).
+    if (_dragged || (e.localPosition - _downAt).distance > 2 * kTouchSlop) {
+      _dragged = true;
+      _preview.value = null;
+      return;
+    }
     _preview.value = _geo!.spotAt(e.localPosition);
   }
 
@@ -153,6 +162,7 @@ class _TableLayoutState extends State<TableLayout>
   void _end() {
     if (_pointer != null) widget.onPressChanged?.call(false);
     _pointer = null;
+    _dragged = false;
     _longTimer?.cancel();
     _long.value = false;
     _preview.value = null;
@@ -222,7 +232,7 @@ class _TableLayoutState extends State<TableLayout>
         );
         if (scaled) table = FittedBox(fit: BoxFit.contain, child: table);
         return Align(
-          alignment: Alignment.topLeft,
+          alignment: Alignment.topCenter,
           child: MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1.3,
             child: table,

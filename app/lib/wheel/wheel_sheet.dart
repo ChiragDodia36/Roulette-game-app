@@ -226,9 +226,12 @@ class _WheelSheetState extends State<_WheelSheet>
       canPop: _settlement != null || _failed,
       child: LayoutBuilder(
         builder: (context, box) {
+          // Room the text below the wheel needs at the largest text scale, so
+          // a short viewport shrinks the wheel instead of overflowing.
+          const below = 205.0;
           final wheelH = math.min(
-            box.maxWidth - 2 * Space.l,
-            box.maxHeight * 0.52,
+            math.min(box.maxWidth - 2 * Space.l, box.maxHeight * 0.52),
+            math.max(120.0, box.maxHeight - 20 - below),
           );
           // While spinning the wheel sits in the middle; when the result
           // arrives it glides up to make room below.
@@ -237,7 +240,13 @@ class _WheelSheetState extends State<_WheelSheet>
           const clear = 20.0;
           final top = done
               ? clear
-              : math.max(clear, (box.maxHeight - wheelH) / 2 - Space.xxl);
+              : math.max(
+                  clear,
+                  math.min(
+                    (box.maxHeight - wheelH) / 2 - Space.xxl,
+                    box.maxHeight - wheelH - below,
+                  ),
+                );
           // The wheel shrinks to make room for the result, instantly under
           // reduced motion.
           final glide = reduced ? Duration.zero : Motion.quick;

@@ -92,8 +92,12 @@ void main() {
     expect(find.text('Got it'), findsOneWidget);
     expect(find.text(_hintText), findsNothing);
 
+    // Placing a chip leaves the tip alone; only "Got it" removes it.
     rig.c.selectChip(10);
     rig.c.place(BetSpot.even(BetKind.red));
+    await _settle(tester);
+    expect(find.text(_hintText), findsNothing);
+    await tester.tap(find.text('Got it'));
     await _settle(tester);
     expect(find.text('Got it'), findsNothing);
     expect(find.text(_hintText), findsOneWidget);

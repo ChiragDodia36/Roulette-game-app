@@ -181,9 +181,9 @@ class _FairnessBodyState extends State<_FairnessBody> {
                   caption: 'Shown once a spin is done, so you can check it.',
                 ),
                 _Section(
-                  title: 'Spin number',
-                  value: '${f.nonce}',
-                  caption: 'Spin ${f.nonce}',
+                  title: 'Next spin',
+                  value: 'Spin ${f.nonce + 1}',
+                  caption: 'Nonce ${f.nonce}, the count the check uses.',
                 ),
                 _Section(
                   title: 'Your lucky phrase',
@@ -225,7 +225,7 @@ class _FairnessBodyState extends State<_FairnessBody> {
                         ),
                       ),
                       child: Text(
-                        'See the full check for spin ${picked.nonce}',
+                        'See the full check for spin ${picked.nonce + 1}',
                       ),
                     ),
                   ),
@@ -233,7 +233,7 @@ class _FairnessBodyState extends State<_FairnessBody> {
                 const SizedBox(height: Space.m),
                 Text(
                   'Each spin is picked by HMAC-SHA256 of the server seed, '
-                  'your lucky phrase and the spin number, with rejection '
+                  'your lucky phrase and the nonce, with rejection '
                   'sampling so every pocket is equally likely. The '
                   'commitment is the SHA-256 hash of the server seed.',
                   style: TypeScale.caption.copyWith(color: t.text2),
@@ -351,19 +351,12 @@ class _CheckResult extends StatelessWidget {
     final t = context.tokens;
     return Column(
       children: [
-        Text(
-          ok ? 'Matches ✓' : "Doesn't match",
-          style: TextStyle(
-            color: ok ? t.win : t.pocketRed,
-            fontSize: 34,
-            fontWeight: FontWeight.w300,
-          ),
-        ),
+        MatchHeadline(ok: ok),
         const SizedBox(height: Space.xs),
         Text(
           ok
-              ? 'Spin ${record.nonce} came out exactly as it was locked in.'
-              : 'Spin ${record.nonce} does not match what was locked in.',
+              ? 'Spin ${record.nonce + 1} came out exactly as it was locked in.'
+              : 'Spin ${record.nonce + 1} does not match what was locked in.',
           textAlign: TextAlign.center,
           style: TypeScale.caption.copyWith(color: t.text2),
         ),

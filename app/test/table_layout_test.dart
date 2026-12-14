@@ -166,6 +166,21 @@ void main() {
     await _settle(tester);
   });
 
+  testWidgets('dragging over a number never places a bet', (tester) async {
+    final c = await _pumpTable(tester);
+    final start = _g(tester, _geo.cellRect(17).center);
+    final g = await tester.startGesture(start);
+    await g.moveTo(start - const Offset(0, 40));
+    await g.up();
+    await tester.pump();
+    expect(c.state.table.stacks, isEmpty);
+    // A plain tap still places.
+    await tester.tapAt(start);
+    await tester.pump();
+    expect(c.state.table.stacks, {BetSpot.straight(17): 10});
+    await _settle(tester);
+  });
+
   testWidgets('short window scales the table and 17 is still tappable', (
     tester,
   ) async {

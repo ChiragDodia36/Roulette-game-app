@@ -65,22 +65,13 @@ class VerifyScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(Space.l),
         children: [
-          Center(
-            child: Text(
-              passes(record) ? 'Matches ✓' : "Doesn't match",
-              style: TextStyle(
-                color: passes(record) ? t.win : t.pocketRed,
-                fontSize: 34,
-                fontWeight: FontWeight.w300,
-              ),
-            ),
-          ),
+          Center(child: MatchHeadline(ok: passes(record))),
           const SizedBox(height: Space.s),
           Text(
             passes(record)
-                ? 'Spin ${record.nonce} came out exactly as it was locked '
+                ? 'Spin ${record.nonce + 1} came out exactly as it was locked '
                       'in before you bet.'
-                : 'Spin ${record.nonce} does not match what was locked in '
+                : 'Spin ${record.nonce + 1} does not match what was locked in '
                       'before you bet.',
             textAlign: TextAlign.center,
             style: TypeScale.body.copyWith(color: t.text2),
@@ -113,7 +104,7 @@ class VerifyScreen extends StatelessWidget {
           _Field(label: 'Server seed (revealed)', value: record.serverSeedHex),
           _Field(label: 'Commitment', value: record.commitment),
           _Field(label: 'Your lucky phrase', value: record.clientSeed),
-          _Field(label: 'Spin number', value: '${record.nonce}'),
+          _Field(label: 'Nonce', value: '${record.nonce}'),
           _Field(label: 'Pocket', value: '${record.pocket}'),
           const SizedBox(height: Space.l),
           SizedBox(
@@ -153,21 +144,24 @@ class _ResultRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                style: TypeScale.sheetTitle.copyWith(color: t.text),
+        Semantics(
+          label: "$title: ${ok ? 'matches' : "doesn't match"}",
+          excludeSemantics: true,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: TypeScale.sheetTitle.copyWith(color: t.text),
+                ),
               ),
-            ),
-            Text(
-              ok ? '✓' : '✗',
-              style: TypeScale.sheetTitle.copyWith(
-                color: ok ? t.text : t.pocketRed,
+              CheckGlyph(
+                ok: ok,
+                size: TypeScale.sheetTitle.fontSize ?? 20,
+                okColor: t.text,
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: Space.xs),
         Text(detail, style: TypeScale.caption.copyWith(color: t.text2)),
@@ -201,6 +195,61 @@ class _Field extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A check or cross icon sized to the text beside it, so it never depends on
+/// font fallback. Green-ish [okColor] on success, red on failure.
+class CheckGlyph extends StatelessWidget {
+  const CheckGlyph({
+    super.key,
+    required this.ok,
+    required this.size,
+    this.okColor,
+  });
+
+  final bool ok;
+  final double size;
+  final Color? okColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Icon(
+      ok ? Icons.check_circle_rounded : Icons.cancel_rounded,
+      size: size,
+      semanticLabel: ok ? 'Matches' : "Doesn't match",
+      color: ok ? (okColor ?? t.win) : t.pocketRed,
+    );
+  }
+}
+
+/// The big "Matches" or "Doesn't match" line with its glyph.
+class MatchHeadline extends StatelessWidget {
+  const MatchHeadline({super.key, required this.ok});
+
+  final bool ok;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            ok ? 'Matches' : "Doesn't match",
+            style: TextStyle(
+              color: ok ? t.win : t.pocketRed,
+              fontSize: 34,
+              fontWeight: FontWeight.w300,
+            ),
+          ),
+        ),
+        const SizedBox(width: Space.s),
+        ExcludeSemantics(child: CheckGlyph(ok: ok, size: 30)),
+      ],
     );
   }
 }

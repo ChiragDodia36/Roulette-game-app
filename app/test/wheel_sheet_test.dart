@@ -24,9 +24,10 @@ SeedSource _seeds() {
 Future<GameController> _open(
   WidgetTester tester, {
   double textScale = 1,
+  Size size = const Size(390, 844),
 }) async {
   // A phone-sized surface, so the result list has room under the wheel.
-  tester.view.physicalSize = const Size(390, 844);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final c = GameController(MemoryGameStore(), seeds: _seeds());
@@ -62,6 +63,36 @@ Future<GameController> _open(
 }
 
 void main() {
+  testWidgets('the result never draws under the wheel in a short viewport', (
+    tester,
+  ) async {
+    final c = await _open(tester, size: const Size(375, 560), textScale: 1.6);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1300)),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(c.state.phase, Phase.settled);
+
+    final wheel = tester.getRect(find.bySemanticsLabel('Roulette wheel'));
+    final list = tester.getRect(find.byType(ListView));
+    // The scrolling result starts below the wheel and keeps the button.
+    expect(list.top, greaterThanOrEqualTo(wheel.bottom));
+    expect(find.text('Next round'), findsOneWidget);
+    for (final w in tester.widgetList<Text>(find.byType(Text))) {
+      final r = tester.getRect(find.byWidget(w));
+      // Only text the player can see: inside the list's viewport or below.
+      if (r.bottom <= list.top) continue;
+      expect(
+        r.overlaps(wheel),
+        isFalse,
+        reason: w.data ?? w.textSpan?.toPlainText(),
+      );
+    }
+  });
+
   testWidgets('settles once, shows the result, Next round returns to betting', (
     tester,
   ) async {

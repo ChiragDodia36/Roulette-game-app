@@ -20,6 +20,7 @@ import '../wheel/wheel_sheet.dart';
 import 'action_bar.dart';
 import 'chip_selector.dart';
 import 'result_strip.dart';
+import 'table_geometry.dart';
 import 'table_layout.dart';
 
 String _n(int v) =>
@@ -368,7 +369,6 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         });
       }
     }
-    if (_coachVisible && _c.state.table.total > 0) _dismissCoach();
     _syncCountdown();
     if (!_c.needsResume) _resumed = false;
     if (!_resumed && _c.ready && _c.needsResume) {
@@ -381,7 +381,11 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
 
   Future<void> _spin() async {
     final pocket = await _c.spin();
-    if (pocket != null && mounted) await showWheelSheet(context, _c);
+    if (pocket != null && mounted) {
+      // The wheel sheet covers the table, so the tip's reflow is unseen.
+      unawaited(_dismissCoach());
+      await showWheelSheet(context, _c);
+    }
     // Dismissed after the result without "Next round" (e.g. Back).
     if (_c.state.phase == Phase.settled) _c.nextRound();
   }
@@ -581,16 +585,23 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                                 ),
                               ),
                               Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: Space.s,
-                                  ),
-                                  // The table card draws 10 pt outside the grid.
-                                  child: CompositedTransformTarget(
-                                    link: _tableLink,
-                                    child: Stack(
-                                      children: [
-                                        Padding(
+                                child: LayoutBuilder(
+                                  builder: (context, _) {
+                                    // The table card draws 10 pt outside the
+                                    // grid, plus 8 pt above and below.
+                                    const chrome = 2 * (Space.s + 10);
+                                    // The grid never renders with number rows
+                                    // under 28 pt (TableGeometry.minCellH). A
+                                    // shorter area scrolls instead of scaling.
+                                    final floor =
+                                        chrome + TableGeometry.minCellH * 14;
+                                    final table = Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: Space.s,
+                                      ),
+                                      child: CompositedTransformTarget(
+                                        link: _tableLink,
+                                        child: Padding(
                                           padding: const EdgeInsets.all(10),
                                           child: Center(
                                             child: TableLayout(
@@ -599,18 +610,32 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                                             ),
                                           ),
                                         ),
-                                        if (_coachVisible)
-                                          Positioned(
-                                            left: 10,
-                                            right: 10,
-                                            bottom: 10,
-                                            child: _CoachCard(
-                                              onDismiss: _dismissCoach,
-                                            ),
+                                      ),
+                                    );
+                                    return Column(
+                                      children: [
+                                        Expanded(
+                                          child: LayoutBuilder(
+                                            builder: (context, box) =>
+                                                box.maxHeight >= floor
+                                                ? table
+                                                : SingleChildScrollView(
+                                                    child: SizedBox(
+                                                      height: floor,
+                                                      child: table,
+                                                    ),
+                                                  ),
                                           ),
+                                        ),
+                                        // One card at a time: the tip first,
+                                        // then the install hint.
+                                        if (_coachVisible)
+                                          _CoachCard(onDismiss: _dismissCoach)
+                                        else if (_hintDue)
+                                          _InstallHint(onDismiss: _dismissHint),
                                       ],
-                                    ),
-                                  ),
+                                    );
+                                  },
                                 ),
                               ),
                             ],
@@ -622,8 +647,6 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (_hintDue && !_coachVisible)
-                              _InstallHint(onDismiss: _dismissHint),
                             ChipSelector(controller: _c),
                             ActionBar(
                               controller: _c,
@@ -775,7 +798,7 @@ class _FairChip extends StatelessWidget {
   }
 }
 
-/// One-time tips card over the bottom of the table.
+/// One-time tips card above the chips, clear of the table.
 class _CoachCard extends StatelessWidget {
   const _CoachCard({required this.onDismiss});
 
@@ -784,31 +807,34 @@ class _CoachCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: t.cardRaised,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.s, Space.s),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Tap a number to bet on it. Tap the line between numbers for '
-                'a split or corner. Tap › for a whole row.',
-                style: TypeScale.caption.copyWith(color: t.text),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.s),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: t.cardRaised,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(left: Space.l, right: Space.xs),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Tap a number to bet. Tap a line for a split or corner, '
+                  '› for a row.',
+                  style: TypeScale.caption.copyWith(color: t.text),
+                ),
               ),
-            ),
-            TextButton(
-              onPressed: onDismiss,
-              style: TextButton.styleFrom(
-                foregroundColor: t.accent,
-                minimumSize: const Size(44, 44),
+              TextButton(
+                onPressed: onDismiss,
+                style: TextButton.styleFrom(
+                  foregroundColor: t.accent,
+                  minimumSize: const Size(44, 44),
+                ),
+                child: const Text('Got it'),
               ),
-              child: const Text('Got it'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

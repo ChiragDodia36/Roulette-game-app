@@ -238,28 +238,31 @@ class _PayoutRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final count = spot.pockets.length;
-    // A Wrap, not a Row: at huge text sizes the value drops below the name
-    // instead of squeezing it into per-letter breaks.
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Space.s),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        runSpacing: Space.xs,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(name, style: TypeScale.body.copyWith(color: t.text)),
-              Text(
-                count == 1 ? '1 number' : '$count numbers',
-                style: TypeScale.caption.copyWith(color: t.text2),
-              ),
-            ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name, style: TypeScale.body.copyWith(color: t.text)),
+                Text(
+                  count == 1 ? '1 number' : '$count numbers',
+                  style: TypeScale.caption.copyWith(color: t.text2),
+                ),
+              ],
+            ),
           ),
+          const SizedBox(width: Space.m),
           Text(
             '${spot.payoutRatio} to 1',
-            style: TypeScale.button.copyWith(color: t.text),
+            textAlign: TextAlign.right,
+            style: TypeScale.button.copyWith(
+              color: t.text2,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ],
       ),

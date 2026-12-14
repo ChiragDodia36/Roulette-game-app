@@ -61,8 +61,22 @@ void main() {
   testWidgets('VerifyScreen passes for a real round', (tester) async {
     final c = await _played();
     await tester.pumpWidget(_app(VerifyScreen(record: c.state.rounds.first)));
-    expect(find.text('✓'), findsNWidgets(2));
-    expect(find.text('✗'), findsNothing);
+    // Headline plus two detail rows, all icons (no glyph characters).
+    expect(find.byIcon(Icons.check_circle_rounded), findsNWidgets(3));
+    expect(find.byIcon(Icons.cancel_rounded), findsNothing);
+    expect(find.textContaining('✓'), findsNothing);
+    expect(find.text('Matches'), findsOneWidget);
+    // Spin N is 1-based; the raw nonce is labelled as such.
+    final n = c.state.rounds.first.nonce;
+    expect(
+      find.text(
+        'Spin ${n + 1} came out exactly as it was locked in '
+        'before you bet.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Nonce', skipOffstage: false), findsOneWidget);
+    expect(find.text('Spin number', skipOffstage: false), findsNothing);
     await tester.pump(_debounce);
   });
 
@@ -78,9 +92,20 @@ void main() {
       staked: r.staked,
       returned: r.returned,
     );
+    final sem = tester.ensureSemantics();
     await tester.pumpWidget(_app(VerifyScreen(record: bad)));
-    expect(find.text('✗'), findsOneWidget);
-    expect(find.text('✓'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp("^Pocket ${r.pocket}: doesn't match")),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('^Hash matches commitment: matches')),
+      findsOneWidget,
+    );
+    sem.dispose();
+    expect(find.byIcon(Icons.cancel_rounded), findsNWidgets(2));
+    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    expect(find.textContaining('✗'), findsNothing);
     await tester.pump(_debounce);
   });
 
@@ -98,10 +123,12 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(find.text('Matches ✓'), findsNothing);
+    expect(find.text('Matches'), findsNothing);
     await tester.tap(find.text('Verify last spin'));
     await tester.pump();
-    expect(find.text('Matches ✓'), findsOneWidget);
+    expect(find.text('Matches'), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    expect(find.textContaining('✓'), findsNothing);
     await tester.pump(_debounce);
   });
 
@@ -130,6 +157,13 @@ void main() {
     await tester.tap(find.text('Advanced'));
     await tester.pumpAndSettle();
     expect(find.text(c.state.fairness.commitment), findsOneWidget);
+    // Spin N is 1-based; the raw nonce is a labelled input.
+    expect(find.text('Next spin', skipOffstage: false), findsOneWidget);
+    expect(find.text('Spin 1', skipOffstage: false), findsOneWidget);
+    expect(
+      find.text('Nonce 0, the count the check uses.', skipOffstage: false),
+      findsOneWidget,
+    );
     await tester.scrollUntilVisible(find.text(honesty), 200);
     expect(find.text(honesty), findsOneWidget);
     expect(

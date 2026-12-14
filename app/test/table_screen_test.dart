@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roulette_app/state/game_controller.dart';
 import 'package:roulette_app/state/game_store.dart';
+import 'package:roulette_app/table/chip_selector.dart';
 import 'package:roulette_app/table/result_strip.dart';
 import 'package:roulette_app/table/table_layout.dart';
 import 'package:roulette_app/table/table_screen.dart';
@@ -352,11 +353,97 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.textContaining('Tap the line between numbers'), findsOneWidget);
+    expect(find.textContaining('Tap a line for a split'), findsOneWidget);
     await tester.tap(find.text('Got it'));
     await tester.pump();
     expect(find.text('Got it'), findsNothing);
     expect(written, 1);
+  });
+
+  testWidgets('placing a chip keeps the tip and does not move the grid', (
+    tester,
+  ) async {
+    _size(tester, 375, 667);
+    final c = GameController(MemoryGameStore(), seeds: _seeds());
+    addTearDown(c.dispose);
+    await c.init();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme(),
+        home: TableScreen(controller: c, readCoachSeen: () async => false),
+      ),
+    );
+    await tester.pump();
+    final before = tester.getRect(find.text('17'));
+    c.place(BetSpot.straight(17));
+    await tester.pump();
+    expect(find.text('Got it'), findsOneWidget);
+    expect(tester.getRect(find.text('17')), before);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('the bet tip sits clear of a table that keeps its size', (
+    tester,
+  ) async {
+    Future<Rect> gridRect(Size size, {required bool tip}) async {
+      _size(tester, size.width, size.height);
+      final c = GameController(MemoryGameStore(), seeds: _seeds());
+      addTearDown(c.dispose);
+      await c.init();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(),
+          home: TableScreen(controller: c, readCoachSeen: () async => !tip),
+        ),
+      );
+      await tester.pump();
+      // The painted grid: scaled when it is squeezed, so measure corners.
+      final l = find
+          .descendant(
+            of: find.byType(TableLayout),
+            matching: find.byType(Listener),
+          )
+          .first;
+      final grid =
+          tester.getTopLeft(l) &
+          Size(
+            tester.getBottomRight(l).dx - tester.getTopLeft(l).dx,
+            tester.getBottomRight(l).dy - tester.getTopLeft(l).dy,
+          );
+      if (tip) {
+        // The scaled table sits centred in the screen's content column.
+        final area = tester.getRect(find.byType(TableLayout));
+        expect(grid.center.dx, closeTo(area.center.dx, 1), reason: '$size');
+        final tipRect = tester.getRect(
+          find.textContaining('Tap a line for a split'),
+        );
+        // A scrolling table is clipped to its viewport.
+        final view = find.byType(SingleChildScrollView);
+        final seen = view.evaluate().isEmpty
+            ? grid
+            : grid.intersect(tester.getRect(view.first));
+        expect(tipRect.overlaps(seen), isFalse, reason: '$size');
+        final chips = tester.getRect(find.byType(ChipSelector));
+        expect(tipRect.bottom, lessThanOrEqualTo(chips.top), reason: '$size');
+      }
+      // Number rows are never under 28 pt; a short area scrolls instead.
+      expect(grid.height / 14, greaterThanOrEqualTo(27.99), reason: '$size');
+      final scrolls = find.byType(SingleChildScrollView).evaluate().isNotEmpty;
+      expect(scrolls, size.height <= 667 || tip, reason: '$size tip=$tip');
+      return grid;
+    }
+
+    for (final size in [
+      const Size(375, 550),
+      const Size(375, 600),
+      const Size(375, 667),
+      const Size(390, 844),
+    ]) {
+      for (final tip in [false, true]) {
+        await gridRect(size, tip: tip);
+        await tester.pumpWidget(const SizedBox());
+      }
+    }
   });
 
   testWidgets('the results panel overlays the table instead of moving it', (
