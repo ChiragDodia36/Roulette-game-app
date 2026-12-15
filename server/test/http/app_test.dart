@@ -432,18 +432,18 @@ void main() {
       expect((await send('GET', '/v1/rulesets/eu-std-1')).statusCode, 200);
     });
 
-    test('device creation: 5 per hour per ip', () async {
-      for (var i = 0; i < 5; i++) {
+    test('device creation: burst 30, then 1 per 2 minutes per ip', () async {
+      for (var i = 0; i < 30; i++) {
         expect((await send('POST', '/v1/devices')).statusCode, 201);
       }
       final r = await send('POST', '/v1/devices');
       expect(r.statusCode, 429);
-      expect(int.parse(r.headers['retry-after']!), inInclusiveRange(1, 720));
+      expect(int.parse(r.headers['retry-after']!), inInclusiveRange(1, 120));
       expect(
         (await send('POST', '/v1/devices', ip: '3.3.3.3')).statusCode,
         201,
       );
-      clock = clock.add(const Duration(minutes: 12));
+      clock = clock.add(const Duration(minutes: 2));
       expect((await send('POST', '/v1/devices')).statusCode, 201);
     });
   });
