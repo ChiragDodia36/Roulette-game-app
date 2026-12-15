@@ -1,0 +1,18 @@
+# Default rules plus one allowlist for the throwaway local test database
+# (CI service container and server tests). Nothing else is allowlisted.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Local test database password and localhost URLs"
+condition = "AND"
+regexTarget = "match"
+paths = [
+  '''^\.github/workflows/[^/]+\.yml$''',
+  '''^server/test/.+\.dart$''',
+]
+regexes = [
+  '''tableside-local''',
+  '''postgres://[^:@/\s]+:[^@\s]+@127\.0\.0\.1:\d+/''',
+]
