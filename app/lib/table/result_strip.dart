@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:roulette_engine/roulette_engine.dart';
 
@@ -38,6 +41,7 @@ class RoundCapsule extends StatelessWidget {
     required this.progress,
     required this.net,
     required this.onTap,
+    this.liveProgress,
   });
 
   /// Which message to show.
@@ -51,6 +55,10 @@ class RoundCapsule extends StatelessWidget {
 
   /// Fraction of the betting window left, 1 down to 0.
   final double progress;
+
+  /// When set, the ring follows this instead of [progress], repainting only
+  /// the ring on every frame the value changes.
+  final ValueListenable<double>? liveProgress;
 
   /// Net chips of the round just played.
   final int net;
@@ -67,13 +75,17 @@ class RoundCapsule extends StatelessWidget {
       CapsuleMode.countdown => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox.square(
-            dimension: 14,
-            child: CircularProgressIndicator(
-              value: progress.clamp(0.0, 1.0),
-              strokeWidth: 2,
-              color: t.accent,
-              backgroundColor: t.line,
+          RepaintBoundary(
+            child: SizedBox.square(
+              dimension: 14,
+              child: CustomPaint(
+                painter: _RingPainter(
+                  progress: progress,
+                  live: liveProgress,
+                  color: t.accent,
+                  track: t.line,
+                ),
+              ),
             ),
           ),
           const SizedBox(width: Space.s),
@@ -166,15 +178,23 @@ class RoundCapsule extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       child: Center(
                         widthFactor: 1,
-                        child: AnimatedSwitcher(
-                          duration: reduced
-                              ? Duration.zero
-                              : const Duration(milliseconds: 200),
-                          child: KeyedSubtree(
-                            key: ValueKey(mode),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: body,
+                        child: _Pulse(
+                          // The last three seconds, never under Reduce Motion.
+                          active:
+                              !reduced &&
+                              mode == CapsuleMode.countdown &&
+                              secondsLeft >= 1 &&
+                              secondsLeft <= 3,
+                          child: AnimatedSwitcher(
+                            duration: reduced
+                                ? Duration.zero
+                                : const Duration(milliseconds: 200),
+                            child: KeyedSubtree(
+                              key: ValueKey(mode),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: body,
+                              ),
                             ),
                           ),
                         ),
@@ -195,9 +215,8 @@ class RoundCapsule extends StatelessWidget {
   Widget _maybeAnimated(bool reduced, Widget child) => reduced
       ? child
       : AnimatedSize(
-          duration: const Duration(milliseconds: 350),
-          // Slight overshoot, like a settling spring.
-          curve: const Cubic(0.34, 1.2, 0.64, 1),
+          duration: const Duration(milliseconds: 300),
+          curve: const _CriticallyDamped(),
           alignment: Alignment.centerLeft,
           child: child,
         );
@@ -211,6 +230,117 @@ class RoundCapsule extends StatelessWidget {
       color: dim ? t.text2 : t.text,
     ),
   );
+}
+
+/// A critically damped spring's response, normalised to end at exactly 1: no
+/// overshoot, settled (within 1%) at the end of a 300 ms morph.
+class _CriticallyDamped extends Curve {
+  const _CriticallyDamped();
+
+  static const _w = 22.0; // natural frequency, rad/s
+
+  static double _x(double s) => 1 - (1 + _w * s) * math.exp(-_w * s);
+
+  @override
+  double transformInternal(double t) => _x(t * 0.3) / _x(0.3);
+}
+
+/// Dips its child to 70% and back every 600 ms while [active].
+class _Pulse extends StatefulWidget {
+  const _Pulse({required this.active, required this.child});
+
+  final bool active;
+  final Widget child;
+
+  @override
+  State<_Pulse> createState() => _PulseState();
+}
+
+class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 600),
+  );
+  late final Animation<double> _opacity = _c.drive(_Dip());
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _c.repeat();
+  }
+
+  @override
+  void didUpdateWidget(_Pulse old) {
+    super.didUpdateWidget(old);
+    if (widget.active == old.active) return;
+    if (widget.active) {
+      _c.repeat();
+    } else {
+      _c.reset();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    key: const ValueKey('capsule-pulse'),
+    opacity: _opacity,
+    child: widget.child,
+  );
+}
+
+/// 1 down to 0.7 and back along a sine over one cycle.
+class _Dip extends Animatable<double> {
+  @override
+  double transform(double t) => 1 - 0.3 * math.sin(math.pi * t);
+}
+
+/// The countdown ring: a track and an arc that drains clockwise from 12.
+class _RingPainter extends CustomPainter {
+  _RingPainter({
+    required this.progress,
+    required this.live,
+    required this.color,
+    required this.track,
+  }) : super(repaint: live);
+
+  final double progress;
+  final ValueListenable<double>? live;
+  final Color color;
+  final Color track;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = (live?.value ?? progress).clamp(0.0, 1.0);
+    final rect = (Offset.zero & size).deflate(1);
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    canvas.drawArc(rect, 0, 2 * math.pi, false, stroke..color = track);
+    if (p > 0) {
+      canvas.drawArc(
+        rect,
+        -math.pi / 2,
+        2 * math.pi * p,
+        false,
+        stroke
+          ..color = color
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) =>
+      old.progress != progress ||
+      old.live != live ||
+      old.color != color ||
+      old.track != track;
 }
 
 /// Makes the capsule keyboard focusable and activatable (Enter or Space) when

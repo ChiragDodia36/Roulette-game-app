@@ -104,6 +104,8 @@ class WheelPainter extends CustomPainter {
       final i = EuropeanWheel.indexOf(plan.pocket);
       canvas.rotate(i * _step);
       final seg = _segment(u * _numberIn, u * _trackIn, 0);
+      final pop = plan.numberPop(t);
+      if (pop != 1) _paintPop(canvas, u, seg, pop);
       canvas.drawPath(
         seg,
         Paint()
@@ -122,6 +124,37 @@ class WheelPainter extends CustomPainter {
 
     _paintKnob(canvas, u);
     canvas.restore();
+  }
+
+  /// The winning number drawn [scale] times its size over its own cell, which
+  /// is repainted first to hide the number baked into the rotor picture.
+  void _paintPop(Canvas canvas, double u, Path cell, double scale) {
+    final fill = tokens.pocketColor(plan.pocket);
+    canvas.drawPath(cell, Paint()..color = fill);
+    canvas.drawPath(
+      cell,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(0.8, u * 0.006)
+        ..color = tokens.bg,
+    );
+    final tp = TextPainter(
+      text: TextSpan(
+        text: '${plan.pocket}',
+        style: TextStyle(
+          color: tokens.text,
+          fontSize: u * 0.1 * scale,
+          fontWeight: FontWeight.w500,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    canvas.save();
+    canvas.translate(0, -u * (_numberIn + _trackIn) / 2);
+    tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+    canvas.restore();
+    tp.dispose();
   }
 
   /// An annular sector between [inner] and [outer], centred on [angle].
@@ -244,7 +277,7 @@ class WheelPainter extends CustomPainter {
       }
     }
 
-    final a = plan.ballAngle(t);
+    final a = plan.ballAngle(t) + plan.ballWobble(t);
     final rho = plan.ballRadius(t) * u;
     final p = Offset(rho * math.sin(a), -rho * math.cos(a));
     canvas.drawCircle(

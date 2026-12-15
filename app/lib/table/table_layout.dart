@@ -10,6 +10,7 @@ import 'package:roulette_engine/roulette_engine.dart';
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
 import 'casino_chip.dart';
+import 'table_fx.dart';
 import 'table_geometry.dart';
 
 /// The touch-driven betting table: number grid, rail, outside strips and the
@@ -19,7 +20,15 @@ import 'table_geometry.dart';
 /// places one chip, and sliding off the table cancels.
 class TableLayout extends StatefulWidget {
   /// Creates the table for [controller].
-  const TableLayout({super.key, required this.controller, this.onPressChanged});
+  const TableLayout({
+    super.key,
+    required this.controller,
+    this.onPressChanged,
+    this.fx,
+  });
+
+  /// Where chip toss and payout ghosts are drawn; null draws none.
+  final TableFx? fx;
 
   /// Called with true when a finger goes down on the table and false when it
   /// lifts or is cancelled. The screen pauses its countdown meanwhile.
@@ -103,6 +112,13 @@ class _TableLayoutState extends State<TableLayout>
   Object? _seenSettlement;
   int _pulseNumber = 0;
 
+  /// The table's own coordinate space, for placing ghosts.
+  final GlobalKey _tableKey = GlobalKey();
+
+  /// Spots a chip was just tossed to: their real stacks wait for the ghost.
+  /// Cleared once the frame that reads it is out.
+  final Set<BetSpot> _tossed = {};
+
   GameController get _c => widget.controller;
 
   @override
@@ -110,10 +126,15 @@ class _TableLayoutState extends State<TableLayout>
     super.initState();
     _seenSettlement = _c.state.lastSettlement;
     _c.addListener(_onChange);
+    widget.fx?.spotPlacement = _placementOf;
   }
 
   @override
   void dispose() {
+    final fx = widget.fx;
+    if (fx != null && fx.spotPlacement == _placementOf) {
+      fx.spotPlacement = null;
+    }
     _c.removeListener(_onChange);
     _longTimer?.cancel();
     _pulse.dispose();
@@ -175,11 +196,37 @@ class _TableLayoutState extends State<TableLayout>
     _place(spot);
   }
 
+  /// Chip diameter on a spot, in table points.
+  double _chipDiameter(TableGeometry geo) =>
+      math.max(24.0, math.min(geo.cellH, geo.cellW) * 0.72);
+
+  Placement? _placementOf(BetSpot spot) {
+    final geo = _geo;
+    final box = _tableKey.currentContext?.findRenderObject();
+    if (geo == null || box is! RenderBox || !box.attached || !box.hasSize) {
+      return null;
+    }
+    return placementOfBox(box, geo.anchorOf(spot), _chipDiameter(geo));
+  }
+
+  /// Flies a chip from the rack to [spot]. The stack there is already in the
+  /// controller; it only waits to be drawn until the ghost lands.
+  void _toss(BetSpot spot) {
+    final fx = widget.fx;
+    if (fx == null || MediaQuery.disableAnimationsOf(context)) return;
+    if (!fx.toss(value: _c.selectedChip, spot: spot)) return;
+    if (_tossed.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _tossed.clear());
+    }
+    _tossed.add(spot);
+  }
+
   void _place(BetSpot spot) {
     final before = _c.state.table.total;
     _c.place(spot);
     final added = _c.state.table.total - before;
     if (added <= 0) return;
+    _toss(spot);
     HapticFeedback.selectionClick();
     if (MediaQuery.accessibleNavigationOf(context)) {
       final name = TableLayout.spokenName(spot);
@@ -223,6 +270,7 @@ class _TableLayoutState extends State<TableLayout>
           onPointerUp: _up,
           onPointerCancel: _cancel,
           child: SizedBox.fromSize(
+            key: _tableKey,
             size: geo.size,
             child: Stack(
               clipBehavior: Clip.none,
@@ -246,9 +294,11 @@ class _TableLayoutState extends State<TableLayout>
                     children: [
                       // After lock the table is empty; keep showing the
                       // committed chips until the next round.
-                      for (final b
-                          in _c.state.committed?.bets ?? _c.state.table.bets)
-                        _chip(geo, tokens, b.spot, b.amount),
+                      // One chip per spot, so the keys are unique.
+                      for (final e in _perSpot(
+                        _c.state.committed?.bets ?? _c.state.table.bets,
+                      ).entries)
+                        _chip(geo, tokens, e.key, e.value),
                     ],
                   ),
                 ),
@@ -281,68 +331,30 @@ class _TableLayoutState extends State<TableLayout>
   }
 
   Widget _chip(TableGeometry geo, RouletteTokens t, BetSpot spot, int amount) {
-    final d = math.max(24.0, math.min(geo.cellH, geo.cellW) * 0.72);
+    final d = _chipDiameter(geo);
     final a = geo.anchorOf(spot);
-    final value = GameController.chipValues.lastWhere(
-      (v) => v <= amount,
-      orElse: () => GameController.chipValues.first,
-    );
-    final reduced = MediaQuery.disableAnimationsOf(context);
     return Positioned(
+      key: ValueKey(spot.id),
       left: a.dx - d / 2,
       top: a.dy - d / 2,
       width: d,
       height: d,
       child: IgnorePointer(
-        child: TweenAnimationBuilder<double>(
-          key: ValueKey('${spot.id}:$amount'),
-          tween: Tween(begin: 0, end: 1),
-          duration: reduced ? Duration.zero : const Duration(milliseconds: 220),
-          curve: Curves.easeOutBack,
-          builder: (_, p, _) {
-            final scale = 0.6 + 0.4 * p;
-            return Opacity(
-              opacity: p.clamp(0.0, 1.0),
-              child: Transform.scale(
-                scale: scale,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    if (amount > value)
-                      Positioned(
-                        top: 2,
-                        left: 0,
-                        child: CasinoChip(
-                          value: value,
-                          diameter: d,
-                          label: '',
-                          shadowScale: scale,
-                        ),
-                      ),
-                    CasinoChip(
-                      value: value,
-                      diameter: d,
-                      label: _compact(amount),
-                      shadowScale: scale,
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
+        child: _StackChip(
+          amount: amount,
+          diameter: d,
+          landAfter: _tossed.contains(spot) ? TableFx.tossDuration : null,
         ),
       ),
     );
   }
 
-  /// "10", "250", "1.2K", "6.2K", "15K": rounded, never truncated.
-  static String _compact(int n) {
-    if (n < 1000) return '$n';
-    if (n < 10000) {
-      final tenths = (n / 100).round();
-      return tenths % 10 == 0 ? '${tenths ~/ 10}K' : '${tenths / 10}K';
+  static Map<BetSpot, int> _perSpot(List<Bet> bets) {
+    final m = <BetSpot, int>{};
+    for (final b in bets) {
+      m[b.spot] = (m[b.spot] ?? 0) + b.amount;
     }
-    return '${(n / 1000).round()}K';
+    return m;
   }
 
   /// Chips on [spot] right now, including a locked round's.
@@ -670,6 +682,119 @@ class _WinPulse extends StatelessWidget {
             ),
           ),
         );
+      },
+    );
+  }
+}
+
+/// The chips on one spot. A new stack pops in (or, after a toss, appears as
+/// the ghost lands); a deeper stack squashes 1.08 to 1 and ticks its label.
+class _StackChip extends StatefulWidget {
+  const _StackChip({
+    required this.amount,
+    required this.diameter,
+    required this.landAfter,
+  });
+
+  final int amount;
+  final double diameter;
+
+  /// Flight time of the ghost this stack waits for, or null when none flies.
+  final Duration? landAfter;
+
+  @override
+  State<_StackChip> createState() => _StackChipState();
+}
+
+class _StackChipState extends State<_StackChip>
+    with SingleTickerProviderStateMixin {
+  static const _popMs = 220;
+  static final _land = TableFx.landDuration.inMilliseconds;
+
+  late final AnimationController _a = AnimationController(vsync: this);
+
+  /// What the running animation does, in ms from its start.
+  int _totalMs = 1;
+  int _waitMs = 0;
+  bool _hidden = false; // invisible until the ghost lands
+  bool _pop = false; // a fresh stack scales in instead of squashing
+
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The media query can't be read in initState.
+    if (_started) return;
+    _started = true;
+    _start(isNew: true);
+  }
+
+  @override
+  void didUpdateWidget(_StackChip old) {
+    super.didUpdateWidget(old);
+    if (old.amount != widget.amount) _start(isNew: false);
+  }
+
+  void _start({required bool isNew}) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _a.value = 1;
+      _waitMs = 0;
+      _totalMs = 1;
+      _hidden = false;
+      _pop = false;
+      return;
+    }
+    // A landing still outstanding from an earlier toss keeps the stack
+    // waiting (and hidden): the latest pending landing wins.
+    final ms = _a.value * _totalMs;
+    final pending = _a.isAnimating && ms < _waitMs;
+    final left = pending ? (_waitMs - ms).ceil() : 0;
+    final wait = math.max(widget.landAfter?.inMilliseconds ?? 0, left);
+    _waitMs = wait;
+    _hidden = (isNew || (pending && _hidden)) && wait > 0;
+    _pop = isNew && wait == 0;
+    _totalMs = _pop ? _popMs : wait + _land;
+    _a.duration = Duration(milliseconds: _totalMs);
+    _a.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return AnimatedBuilder(
+      animation: _a,
+      builder: (_, _) {
+        final ms = _a.value * _totalMs;
+        var scale = 1.0;
+        var opacity = 1.0;
+        if (_pop) {
+          final p = Curves.easeOutBack.transform(_a.value);
+          scale = 0.6 + 0.4 * p;
+          opacity = p.clamp(0.0, 1.0);
+        } else if (ms < _waitMs) {
+          opacity = _hidden ? 0 : 1;
+        } else if (_a.isAnimating) {
+          final s = ((ms - _waitMs) / _land).clamp(0.0, 1.0);
+          scale = 1 + 0.08 * (1 - Curves.easeOut.transform(s));
+        }
+        Widget w = Transform.scale(
+          scale: scale,
+          child: ChipStack(
+            amount: widget.amount,
+            diameter: widget.diameter,
+            shadowScale: scale,
+            tick: !reduced,
+          ),
+        );
+        if (opacity < 1) w = Opacity(opacity: opacity, child: w);
+        return w;
       },
     );
   }
