@@ -1,19 +1,22 @@
 // Offline launch: network-first for same-origin GET requests, with a copy kept
 // for when the network is gone. Cross-origin requests (the API) are never touched.
-const CACHE = 'tableside-v3';
+const CACHE = 'tableside-v4';
 
 // What a launch needs, cached on install so the very first visit works offline.
-// CanvasKit comes in two variants (Chromium and the rest); either may be loaded.
+// CanvasKit comes in two variants (Chromium and the rest). Precache only the one
+// this browser will load; a wrong guess is still cached on first use below.
+const CHROMIUM = !!(self.navigator.userAgentData &&
+  self.navigator.userAgentData.brands.some((b) => b.brand === 'Chromium'));
+const CANVASKIT = CHROMIUM ? 'canvaskit/chromium/' : 'canvaskit/';
 const SHELL = [
   './',
   'index.html',
   'flutter_bootstrap.js',
+  'boot.js',
   'flutter.js',
   'main.dart.js',
-  'canvaskit/chromium/canvaskit.js',
-  'canvaskit/chromium/canvaskit.wasm',
-  'canvaskit/canvaskit.js',
-  'canvaskit/canvaskit.wasm',
+  CANVASKIT + 'canvaskit.js',
+  CANVASKIT + 'canvaskit.wasm',
   'assets/FontManifest.json',
   'assets/AssetManifest.bin.json',
   'assets/fonts/MaterialIcons-Regular.otf',
