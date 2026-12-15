@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:roulette_engine/roulette_engine.dart';
 
+import '../layout/pane_scope.dart';
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
 import 'intro_screen.dart';
@@ -8,10 +9,8 @@ import 'intro_screen.dart';
 /// Opens the rules as a modal bottom sheet. It rebuilds from [controller], so
 /// the La Partage switch always shows the current state.
 Future<void> showRulesSheet(BuildContext context, GameController controller) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
+  return showPaneSheet<void>(
+    context,
     builder: (_) => FractionallySizedBox(
       heightFactor: 0.9,
       alignment: Alignment.bottomCenter,

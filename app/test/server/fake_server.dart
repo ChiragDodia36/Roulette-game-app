@@ -48,6 +48,11 @@ final class FakeAccount {
   String clientSeed = 'lucky1234';
   List<int> seed;
   final List<int> results = [];
+  final List<int> pocketCounts = List.filled(37, 0);
+  int totalStaked = 0;
+  int totalReturned = 0;
+  int biggestWin = 0;
+  int rounds = 0;
   RoundResponse? unacked;
   final Map<String, RoundResponse> settled = {};
   final Map<String, String> fingerprints = {};
@@ -257,6 +262,11 @@ final class FakeServer {
     a.nonce++;
     a.seed = _newSeed();
     a.results.insert(0, pocket);
+    a.pocketCounts[pocket]++;
+    a.rounds++;
+    a.totalStaked += s.totalStaked;
+    a.totalReturned += s.totalReturned;
+    if (s.net > a.biggestWin) a.biggestWin = s.net;
     if (a.results.length > 20) a.results.removeLast();
     roundsSettled++;
     final res = RoundResponse(
@@ -401,6 +411,18 @@ final class FakeServer {
           unacked: a.unacked,
           serverTime: DateTime.now().millisecondsSinceEpoch,
           schemaVersion: protocolSchemaVersion,
+        ).toJson(),
+      );
+    }
+    if (rec.method == 'GET' && p == '/v1/stats') {
+      return _json(
+        200,
+        StatsResponse(
+          rounds: a.rounds,
+          totalStaked: a.totalStaked,
+          totalReturned: a.totalReturned,
+          biggestWin: a.biggestWin,
+          pocketCounts: List.of(a.pocketCounts),
         ).toJson(),
       );
     }

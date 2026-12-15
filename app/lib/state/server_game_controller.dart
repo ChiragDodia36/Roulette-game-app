@@ -5,10 +5,13 @@ part of 'game_controller.dart';
 
 /// Thrown inside the launch chain when its retry budget is spent.
 final class _GaveUp implements Exception {
-  const _GaveUp([this.retryAfter]);
+  const _GaveUp([this.retryAfter, this.rateLimited = false]);
 
   /// The server's own wait that did not fit the budget, if any.
   final Duration? retryAfter;
+
+  /// True when the last refusal was `rate_limited`.
+  final bool rateLimited;
 }
 
 /// Thrown when the controller was disposed while a request chain ran.
@@ -68,6 +71,7 @@ final class ServerGameController extends GameController {
   String? _phrase;
 
   bool _offline = false;
+  Duration? _limitedFor;
   bool _waking = false;
   bool _connecting = false;
   bool _starting = false;
@@ -103,6 +107,15 @@ final class ServerGameController extends GameController {
 
   @override
   bool get waking => _waking;
+
+  /// Counts from `GET /v1/stats`; null until the first answer.
+  List<int>? _counts;
+
+  @override
+  List<int>? get pocketCounts => _counts;
+
+  @override
+  Duration? get rateLimitedFor => _limitedFor;
 
   @override
   bool get isServer => true;
@@ -186,7 +199,7 @@ final class ServerGameController extends GameController {
     } on _Disposed {
       return;
     } on _GaveUp catch (g) {
-      _goOffline(g.retryAfter);
+      _goOffline(g.retryAfter, g.rateLimited);
     } on ApiException catch (e) {
       // Not something waiting will fix (for example an old app version).
       _say(
@@ -223,9 +236,13 @@ final class ServerGameController extends GameController {
         .then<void>((_) {}, onError: (Object _) {});
   }
 
-  void _goOffline([Duration? retryAfter]) {
+  void _goOffline([Duration? retryAfter, bool rateLimited = false]) {
     if (_disposed) return;
+    final limited = rateLimited ? (retryAfter ?? _recheck) : null;
+    final changed = limited != _limitedFor;
+    _limitedFor = limited;
     _setLink(offline: true, waking: false);
+    if (changed) notifyListeners();
     _retryTimer?.cancel();
     if (_changingAccount) return;
     final wait = retryAfter != null && retryAfter > _recheck
@@ -244,6 +261,7 @@ final class ServerGameController extends GameController {
       // A stale record is replaced by the next sign-in.
     }
     _synced = false;
+    _newAccount();
     _phrase = null;
     _expiredToken = _api.token;
     _api.token = null;
@@ -448,6 +466,7 @@ final class ServerGameController extends GameController {
     if (_offline == offline && _waking == waking) return;
     _offline = offline;
     _waking = waking;
+    if (!offline) _limitedFor = null;
     notifyListeners();
   }
 
@@ -478,6 +497,7 @@ final class ServerGameController extends GameController {
         if (_disposed) throw const _Disposed();
         final Duration wait;
         Duration? ra;
+        var limited = false;
         try {
           final r = await f();
           if (_disposed) throw const _Disposed();
@@ -487,12 +507,13 @@ final class ServerGameController extends GameController {
         } on ApiException catch (e) {
           if (!e.transient) rethrow;
           ra = e.retryAfter;
+          limited = e.error.code == ApiErrorCode.rateLimited;
           wait = ra == null
               ? delay
               : (ra > _maxRetryAfter ? _maxRetryAfter : ra);
         }
         final now = elapsed();
-        if (budget != null && now + wait > budget) throw _GaveUp(ra);
+        if (budget != null && now + wait > budget) throw _GaveUp(ra, limited);
         _flag(now);
         await _sleep(wait);
         slept += wait;
@@ -674,6 +695,34 @@ final class ServerGameController extends GameController {
     _fixChip();
     _saveSnapshot(balance, _state.history);
     notifyListeners();
+    unawaited(refreshStats());
+  }
+
+  /// Bumped when the player's account changes, so a late stats answer for
+  /// the old account is dropped.
+  int _generation = 0;
+
+  /// Number of the latest stats request; older answers are dropped.
+  int _statsSeq = 0;
+
+  /// Forgets the counts of the account that was just left.
+  void _newAccount() {
+    _generation++;
+    _counts = null;
+  }
+
+  @override
+  Future<void> refreshStats() async {
+    final seq = ++_statsSeq;
+    final generation = _generation;
+    try {
+      final s = await _api.stats();
+      if (_disposed || seq != _statsSeq || generation != _generation) return;
+      _counts = s.pocketCounts;
+      notifyListeners();
+    } on Object {
+      // Keep the last counts.
+    }
   }
 
   @override
@@ -863,6 +912,7 @@ final class ServerGameController extends GameController {
       }
       // Saved: switch in memory at once, so both always name the same account.
       _api.token = device.token;
+      _newAccount();
       _phrase = words;
       _expiredToken = null;
       _synced = false;
@@ -934,6 +984,7 @@ final class ServerGameController extends GameController {
         _whisper('Deleted on the server, but this device kept some data.');
       }
       _api.token = null;
+      _newAccount();
       _phrase = null;
       _expiredToken = null;
       _synced = false;

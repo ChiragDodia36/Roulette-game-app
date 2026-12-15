@@ -6,8 +6,10 @@ import 'package:flutter/semantics.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:roulette_engine/roulette_engine.dart';
 
+import '../board/recent_spins_board.dart';
 import '../fairness/fairness_sheet.dart';
 import '../info/rules_sheet.dart';
+import '../layout/pane_scope.dart';
 import '../app.dart';
 import '../settings/settings_sheet.dart';
 import '../settings/settings_store.dart';
@@ -25,6 +27,12 @@ import 'table_layout.dart';
 
 String _n(int v) =>
     v.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+
+/// The wait shown while the server refuses new tables from this network.
+String _rateLimitedText(Duration wait) {
+  final min = wait.inSeconds <= 60 ? 1 : (wait.inSeconds / 60).ceil();
+  return 'Too many new tables from this network. Try again in $min min.';
+}
 
 /// The playable screen: balance, commitment, results, table, chips, Spin.
 class TableScreen extends StatefulWidget {
@@ -85,6 +93,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
 
   int _seenMessage = 0;
   bool _resumed = false;
+  bool _statsAsked = false;
 
   /// Toast text (kept while it fades out), visibility and hide timer.
   String _toast = '';
@@ -369,6 +378,13 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         });
       }
     }
+    // Counts for the Recent spins board: once per connection.
+    if (_c.connected && !_statsAsked) {
+      _statsAsked = true;
+      unawaited(_c.refreshStats());
+    } else if (!_c.connected) {
+      _statsAsked = false;
+    }
     _syncCountdown();
     if (!_c.needsResume) _resumed = false;
     if (!_resumed && _c.ready && _c.needsResume) {
@@ -410,302 +426,329 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         final progress = _left == null
             ? 1.0
             : _left!.inMilliseconds / TableScreen.betWindow.inMilliseconds;
-        return Scaffold(
-          backgroundColor: t.bg,
-          body: SafeArea(
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.3,
-              child: Stack(
+        final pane = PaneScope.of(context);
+        final split = pane.isSplit;
+        final header = Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Column(
-                    children: [
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: Space.l,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Balance',
-                                          style: TypeScale.caption.copyWith(
-                                            color: t.text2,
-                                          ),
-                                        ),
-                                        Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.end,
-                                          children: [
-                                            Flexible(
-                                              child: FittedBox(
-                                                fit: BoxFit.scaleDown,
-                                                alignment: Alignment.centerLeft,
-                                                child: _RollingNumber(
-                                                  value: s.balance,
-                                                ),
-                                              ),
-                                            ),
-                                            if (_win > 0)
-                                              _WinBadge(
-                                                key: ValueKey(_winId),
-                                                amount: _win,
-                                                onEnd: () {
-                                                  if (mounted) {
-                                                    setState(() => _win = 0);
-                                                  }
-                                                },
-                                              ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  _OutlineIcon(
-                                    tooltip: 'Fairness',
-                                    icon: Icons.shield_outlined,
-                                    onPressed: () =>
-                                        showFairnessSheet(context, _c),
-                                  ),
-                                  _OutlineIcon(
-                                    tooltip: 'Rules',
-                                    icon: Icons.info_outline,
-                                    onPressed: () =>
-                                        showRulesSheet(context, _c),
-                                  ),
-                                  _OutlineIcon(
-                                    tooltip: 'Settings',
-                                    icon: Icons.tune,
-                                    onPressed: () => showSettingsSheet(
-                                      context,
-                                      controller: _c,
-                                      settings: _store!,
-                                      autoSpin: _autoSpin,
-                                      onAutoSpin: _setAutoSpin,
-                                      onReset:
-                                          AppSession.maybeOf(context)?.reset ??
-                                          () {},
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              // Fixed height, so the broke state never shifts the table.
-                              SizedBox(
-                                height: 44,
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        _c.offline
-                                            ? 'You\'re offline. Your chips are safe.'
-                                            : _c.waking
-                                            ? 'Waking the table\u2026'
-                                            : s.canTopUp
-                                            ? 'Out of chips'
-                                            : onTable > 0
-                                            ? '${_n(onTable)} on the table · '
-                                                  '${_n(s.available < 0 ? 0 : s.available)} available'
-                                            : 'Tap a number to place a bet',
-                                        style: TypeScale.caption.copyWith(
-                                          color: t.text2,
-                                        ),
-                                      ),
-                                    ),
-                                    if (_c.offline && !_c.busy)
-                                      TextButton(
-                                        onPressed: _c.retry,
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: t.accent,
-                                          minimumSize: const Size(44, 44),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: Space.s,
-                                          ),
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                          textStyle: TypeScale.caption,
-                                        ),
-                                        child: const Text('Try again'),
-                                      )
-                                    else if (s.canTopUp && _c.connected)
-                                      TextButton(
-                                        onPressed: _c.topUp,
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: t.accent,
-                                          minimumSize: const Size(44, 44),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: Space.s,
-                                          ),
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                          textStyle: TypeScale.caption,
-                                        ),
-                                        child: const Text(
-                                          'Get 10,000 free chips',
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              CompositedTransformTarget(
-                                link: _capsuleLink,
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: RoundCapsule(
-                                        mode: _capsuleMode(),
-                                        lastResult: s.history.isEmpty
-                                            ? null
-                                            : s.history.first,
-                                        secondsLeft: _left == null
-                                            ? 0
-                                            : (_left!.inMilliseconds / 1000)
-                                                  .ceil(),
-                                        progress: progress,
-                                        net: _recentNet ?? 0,
-                                        onTap: s.history.isEmpty
-                                            ? null
-                                            : () => setState(
-                                                () => _historyOpen =
-                                                    !_historyOpen,
-                                              ),
-                                      ),
-                                    ),
-                                    _FairChip(
-                                      onTap: () =>
-                                          showFairnessSheet(context, _c),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Expanded(
-                                child: LayoutBuilder(
-                                  builder: (context, _) {
-                                    // The table card draws 10 pt outside the
-                                    // grid, plus 8 pt above and below.
-                                    const chrome = 2 * (Space.s + 10);
-                                    // The grid never renders with number rows
-                                    // under 28 pt (TableGeometry.minCellH). A
-                                    // shorter area scrolls instead of scaling.
-                                    final floor =
-                                        chrome + TableGeometry.minCellH * 14;
-                                    final table = Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: Space.s,
-                                      ),
-                                      child: CompositedTransformTarget(
-                                        link: _tableLink,
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(10),
-                                          child: Center(
-                                            child: TableLayout(
-                                              controller: _c,
-                                              onPressChanged: _setPressed,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                    return Column(
-                                      children: [
-                                        Expanded(
-                                          child: LayoutBuilder(
-                                            builder: (context, box) =>
-                                                box.maxHeight >= floor
-                                                ? table
-                                                : SingleChildScrollView(
-                                                    child: SizedBox(
-                                                      height: floor,
-                                                      child: table,
-                                                    ),
-                                                  ),
-                                          ),
-                                        ),
-                                        // One card at a time: the tip first,
-                                        // then the install hint.
-                                        if (_coachVisible)
-                                          _CoachCard(onDismiss: _dismissCoach)
-                                        else if (_hintDue)
-                                          _InstallHint(onDismiss: _dismissHint),
-                                      ],
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      _ControlLayer(
-                        solid: solid,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            ChipSelector(controller: _c),
-                            ActionBar(
-                              controller: _c,
-                              onSpin: _spin,
-                              autoSpinIn: _left,
-                              autoSpinProgress: progress,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                  Text(
+                    'Balance',
+                    style: TypeScale.caption.copyWith(color: t.text2),
                   ),
-                  if (_historyOpen && s.history.isNotEmpty) ...[
-                    Positioned.fill(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => setState(() => _historyOpen = false),
-                      ),
-                    ),
-                    Positioned(
-                      left: Space.l,
-                      top: 0,
-                      child: CompositedTransformFollower(
-                        link: _capsuleLink,
-                        targetAnchor: Alignment.bottomLeft,
-                        followerAnchor: Alignment.topLeft,
-                        offset: const Offset(0, Space.xs),
-                        child: SizedBox(
-                          width: MediaQuery.sizeOf(context).width - 2 * Space.l,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: t.surface,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: t.line),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(Space.m),
-                              child: ResultStrip(history: s.history),
-                            ),
-                          ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: _RollingNumber(value: s.balance),
                         ),
                       ),
-                    ),
-                  ],
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    child: CompositedTransformFollower(
-                      link: _tableLink,
-                      targetAnchor: Alignment.topCenter,
-                      followerAnchor: Alignment.bottomCenter,
-                      offset: const Offset(0, -Space.xs),
-                      child: _Toast(text: _toast, shown: _toastShown),
-                    ),
+                      if (_win > 0)
+                        _WinBadge(
+                          key: ValueKey(_winId),
+                          amount: _win,
+                          onEnd: () {
+                            if (mounted) {
+                              setState(() => _win = 0);
+                            }
+                          },
+                        ),
+                    ],
                   ),
                 ],
               ),
             ),
+            _OutlineIcon(
+              tooltip: 'Fairness',
+              icon: Icons.shield_outlined,
+              onPressed: () => showFairnessSheet(context, _c),
+            ),
+            _OutlineIcon(
+              tooltip: 'Rules',
+              icon: Icons.info_outline,
+              onPressed: () => showRulesSheet(context, _c),
+            ),
+            _OutlineIcon(
+              tooltip: 'Settings',
+              icon: Icons.tune,
+              onPressed: () => showSettingsSheet(
+                context,
+                controller: _c,
+                settings: _store!,
+                autoSpin: _autoSpin,
+                onAutoSpin: _setAutoSpin,
+                onReset: AppSession.maybeOf(context)?.reset ?? () {},
+              ),
+            ),
+          ],
+        );
+        final status = // Fixed height, so the broke state never shifts the table.
+        SizedBox(
+          height: 44,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _c.offline
+                      ? _c.rateLimitedFor != null
+                            ? _rateLimitedText(_c.rateLimitedFor!)
+                            : 'You\'re offline. Your chips are safe.'
+                      : _c.waking
+                      ? 'Waking the table\u2026'
+                      : s.canTopUp
+                      ? 'Out of chips'
+                      : onTable > 0
+                      ? '${_n(onTable)} on the table · '
+                            '${_n(s.available < 0 ? 0 : s.available)} available'
+                      : 'Tap a number to place a bet',
+                  style: TypeScale.caption.copyWith(color: t.text2),
+                ),
+              ),
+              if (_c.offline && !_c.busy)
+                TextButton(
+                  onPressed: _c.retry,
+                  style: TextButton.styleFrom(
+                    foregroundColor: t.accent,
+                    minimumSize: const Size(44, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: Space.s),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: TypeScale.caption,
+                  ),
+                  child: const Text('Try again'),
+                )
+              else if (s.canTopUp && _c.connected)
+                TextButton(
+                  onPressed: _c.topUp,
+                  style: TextButton.styleFrom(
+                    foregroundColor: t.accent,
+                    minimumSize: const Size(44, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: Space.s),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: TypeScale.caption,
+                  ),
+                  child: const Text('Get 10,000 free chips'),
+                ),
+            ],
           ),
+        );
+        final capsule = CompositedTransformTarget(
+          link: _capsuleLink,
+          child: Row(
+            children: [
+              Expanded(
+                child: RoundCapsule(
+                  mode: _capsuleMode(),
+                  lastResult: s.history.isEmpty ? null : s.history.first,
+                  secondsLeft: _left == null
+                      ? 0
+                      : (_left!.inMilliseconds / 1000).ceil(),
+                  progress: progress,
+                  net: _recentNet ?? 0,
+                  onTap: s.history.isEmpty
+                      ? null
+                      : () => setState(() => _historyOpen = !_historyOpen),
+                ),
+              ),
+              _FairChip(onTap: () => showFairnessSheet(context, _c)),
+            ],
+          ),
+        );
+        final tableArea = LayoutBuilder(
+          builder: (context, _) {
+            // The table card draws 10 pt outside the
+            // grid, plus 8 pt above and below.
+            const chrome = 2 * (Space.s + 10);
+            // The grid never renders with number rows
+            // under 28 pt (TableGeometry.minCellH). A
+            // shorter area scrolls instead of scaling.
+            final floor = chrome + TableGeometry.minCellH * 14;
+            final table = Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.s),
+              child: CompositedTransformTarget(
+                link: _tableLink,
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Center(
+                    child: TableLayout(
+                      controller: _c,
+                      onPressChanged: _setPressed,
+                    ),
+                  ),
+                ),
+              ),
+            );
+            return Column(
+              children: [
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, box) => box.maxHeight >= floor
+                        ? table
+                        : SingleChildScrollView(
+                            child: SizedBox(height: floor, child: table),
+                          ),
+                  ),
+                ),
+                // One card at a time: the tip first,
+                // then the install hint.
+                if (_coachVisible)
+                  _CoachCard(onDismiss: _dismissCoach)
+                else if (_hintDue)
+                  _InstallHint(onDismiss: _dismissHint),
+              ],
+            );
+          },
+        );
+        final controls = _ControlLayer(
+          solid: solid,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ChipSelector(controller: _c),
+              ActionBar(
+                controller: _c,
+                onSpin: _spin,
+                autoSpinIn: _left,
+                autoSpinProgress: progress,
+              ),
+            ],
+          ),
+        );
+        final histLeft = split ? pane.control!.left + Space.l : Space.l;
+        final histWidth = split
+            ? pane.control!.width - 2 * Space.l
+            : MediaQuery.sizeOf(context).width - 2 * Space.l;
+        final stack = MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.3,
+          child: Stack(
+            children: [
+              if (split) ...[
+                // Table on one side of the fold, everything else on the other.
+                Positioned.fromRect(
+                  rect: pane.table!,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: Space.l),
+                    child: tableArea,
+                  ),
+                ),
+                Positioned.fromRect(
+                  rect: pane.control!,
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Space.l,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [header, status, capsule],
+                        ),
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            Space.l,
+                            Space.s,
+                            Space.l,
+                            Space.s,
+                          ),
+                          child: RecentSpinsBoard(
+                            history: s.history,
+                            pocketCounts: _c.pocketCounts,
+                            latestKey: s.rounds.isEmpty
+                                ? null
+                                : s.rounds.first.nonce,
+                          ),
+                        ),
+                      ),
+                      controls,
+                    ],
+                  ),
+                ),
+              ] else
+                Column(
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Space.l,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            header,
+                            status,
+                            capsule,
+                            Expanded(child: tableArea),
+                          ],
+                        ),
+                      ),
+                    ),
+                    controls,
+                  ],
+                ),
+              if (_historyOpen && s.history.isNotEmpty) ...[
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => _historyOpen = false),
+                  ),
+                ),
+                Positioned(
+                  left: histLeft,
+                  top: 0,
+                  child: CompositedTransformFollower(
+                    link: _capsuleLink,
+                    targetAnchor: Alignment.bottomLeft,
+                    followerAnchor: Alignment.topLeft,
+                    offset: const Offset(0, Space.xs),
+                    child: SizedBox(
+                      width: histWidth,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: t.surface,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: t.line),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(Space.m),
+                          child: ResultStrip(history: s.history),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              Positioned(
+                left: 0,
+                top: 0,
+                child: CompositedTransformFollower(
+                  link: _tableLink,
+                  targetAnchor: Alignment.topCenter,
+                  followerAnchor: Alignment.bottomCenter,
+                  offset: const Offset(0, -Space.xs),
+                  child: _Toast(text: _toast, shown: _toastShown),
+                ),
+              ),
+            ],
+          ),
+        );
+        return Scaffold(
+          backgroundColor: t.bg,
+          body: split
+              ? MediaQuery.removePadding(
+                  context: context,
+                  removeLeft: true,
+                  removeTop: true,
+                  removeRight: true,
+                  removeBottom: true,
+                  child: stack,
+                )
+              : SafeArea(child: stack),
         );
       },
     );

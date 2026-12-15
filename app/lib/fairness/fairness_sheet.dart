@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:roulette_engine/roulette_engine.dart';
 
+import '../layout/pane_scope.dart';
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
 import 'verify_screen.dart';
@@ -10,15 +11,8 @@ Future<void> showFairnessSheet(
   BuildContext context,
   GameController controller,
 ) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: context.tokens.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
-    ),
-    clipBehavior: Clip.antiAlias,
+  return showPaneSheet<void>(
+    context,
     builder: (_) => FractionallySizedBox(
       heightFactor: 0.9,
       child: _FairnessBody(controller: controller),
@@ -221,7 +215,9 @@ class _FairnessBodyState extends State<_FairnessBody> {
                     child: TextButton(
                       onPressed: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => VerifyScreen(record: picked),
+                          builder: (_) => InControlPane(
+                            child: VerifyScreen(record: picked),
+                          ),
                         ),
                       ),
                       child: Text(
@@ -502,7 +498,8 @@ class _RoundRow extends StatelessWidget {
 Future<void> editLuckyPhrase(BuildContext context, GameController c) {
   return showDialog<void>(
     context: context,
-    builder: (_) => _SeedDialog(controller: c),
+    useSafeArea: false,
+    builder: (_) => InControlPane(child: _SeedDialog(controller: c)),
   );
 }
 

@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'info/intro_screen.dart';
+import 'layout/pane_layout.dart';
+import 'layout/pane_scope.dart';
+import 'layout/reserved_regions.dart';
 import 'settings/recovery_sheets.dart';
 import 'settings/settings_store.dart';
 import 'state/game_controller.dart';
@@ -39,28 +42,89 @@ class AppSession extends InheritedWidget {
 
 /// The widest the game gets, in logical pixels. Wider windows (iPad, desktop)
 /// show a centred column with black margins.
-const double maxColumnWidth = 480;
+const double maxColumnWidth = phoneColumnWidth;
 
-/// Centres [child] in a column of at most [maxColumnWidth]. Because it sits
-/// above the navigator, sheets and dialogs share the column too.
+/// Lays the window out: a centred column of at most [maxColumnWidth] (or
+/// [widePortraitColumnWidth] for a wide portrait window on iOS), or, when
+/// [regions] is enabled and the window is wide, the full window with a
+/// [PaneScope] for the table to split. Because it sits above the navigator,
+/// sheets and dialogs share the layout too.
 class _Column extends StatelessWidget {
-  const _Column({required this.child});
+  const _Column({required this.regions, required this.child});
 
+  final ReservedRegions regions;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
-    final width = math.min(mq.size.width, maxColumnWidth);
-    return ColoredBox(
-      color: RouletteTokens.dark.bg,
-      child: Center(
-        child: SizedBox(
-          width: width,
-          child: MediaQuery(
-            data: mq.copyWith(size: Size(width, mq.size.height)),
-            child: child,
+    return ValueListenableBuilder<List<ReservedRegion>>(
+      valueListenable: regions,
+      builder: (context, list, _) {
+        final layout = regions.enabled
+            ? computePaneLayout(
+                size: mq.size,
+                padding: mq.padding,
+                regions: list,
+              )
+            : const PaneLayout.single(maxColumnWidth);
+        final width = layout.isSplit
+            ? mq.size.width
+            : math.min(mq.size.width, layout.maxWidth);
+        return ColoredBox(
+          color: RouletteTokens.dark.bg,
+          child: Center(
+            child: SizedBox(
+              width: width,
+              child: MediaQuery(
+                data: mq.copyWith(size: Size(width, mq.size.height)),
+                child: PaneScope(layout: layout, child: child),
+              ),
+            ),
           ),
+        );
+      },
+    );
+  }
+}
+
+/// Keeps a full-screen page (the intro) off the fold: inside the control pane
+/// when the window is split at an active fold, else in a centred phone-wide
+/// column.
+class _Narrow extends StatelessWidget {
+  const _Narrow({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!PaneScope.of(context).isSplit) return child;
+    final mq = MediaQuery.of(context);
+    final pane = PaneScope.of(context).control!;
+    if (PaneScope.of(context).foldActive) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          pane.left,
+          pane.top,
+          mq.size.width - pane.right,
+          mq.size.height - pane.bottom,
+        ),
+        child: MediaQuery(
+          data: mq.copyWith(
+            size: pane.size,
+            padding: EdgeInsets.zero,
+            viewPadding: EdgeInsets.zero,
+          ),
+          child: child,
+        ),
+      );
+    }
+    return Center(
+      child: SizedBox(
+        width: maxColumnWidth,
+        child: MediaQuery(
+          data: mq.copyWith(size: Size(maxColumnWidth, mq.size.height)),
+          child: child,
         ),
       ),
     );
@@ -84,6 +148,7 @@ class RouletteApp extends StatefulWidget {
     this.prefs,
     this.readSeen,
     this.writeSeen,
+    this.regions,
   });
 
   /// The table screen, shown after the gate.
@@ -106,6 +171,10 @@ class RouletteApp extends StatefulWidget {
   /// Records that the gate was passed. Replaces [settings] when set.
   final Future<void> Function()? writeSeen;
 
+  /// The fold and camera regions. Defaults to the platform's: on iOS, wide
+  /// windows split into two panes; elsewhere the layout is a single column.
+  final ReservedRegions? regions;
+
   @override
   State<RouletteApp> createState() => _RouletteAppState();
 }
@@ -117,6 +186,8 @@ class _RouletteAppState extends State<RouletteApp> {
   final ThemeData _theme = appTheme();
   late final SettingsStore _settings =
       widget.settings ?? PrefsSettingsStore(prefs: widget.prefs);
+  late final ReservedRegions _regions =
+      widget.regions ?? ReservedRegions.platform();
   _Stage _stage = _Stage.loading;
 
   /// True once the controller was started for this pass through the gate. No
@@ -126,6 +197,7 @@ class _RouletteAppState extends State<RouletteApp> {
   @override
   void initState() {
     super.initState();
+    unawaited(_regions.listen());
     _load();
   }
 
@@ -193,11 +265,13 @@ class _RouletteAppState extends State<RouletteApp> {
       ),
       _Stage.intro => Builder(
         key: const ValueKey('intro'),
-        builder: (context) => IntroScreen(
-          onContinue: _onContinue,
-          onRestore: widget.controller?.isServer == true
-              ? () => _restoreFromGate(context)
-              : null,
+        builder: (context) => _Narrow(
+          child: IntroScreen(
+            onContinue: _onContinue,
+            onRestore: widget.controller?.isServer == true
+                ? () => _restoreFromGate(context)
+                : null,
+          ),
         ),
       ),
       _Stage.home => KeyedSubtree(
@@ -212,7 +286,7 @@ class _RouletteAppState extends State<RouletteApp> {
         title: 'Tableside Roulette',
         theme: _theme,
         debugShowCheckedModeBanner: false,
-        builder: (context, child) => _Column(child: child!),
+        builder: (context, child) => _Column(regions: _regions, child: child!),
         home: AnimatedSwitcher(
           duration: const Duration(milliseconds: 250),
           child: screen,

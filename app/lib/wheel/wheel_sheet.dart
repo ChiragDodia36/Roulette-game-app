@@ -1,11 +1,13 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show VelocityTracker;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:roulette_engine/roulette_engine.dart';
 
 import '../fairness/fairness_sheet.dart';
+import '../layout/pane_scope.dart';
 import '../state/game_controller.dart';
 import '../table/table_layout.dart';
 import '../theme/tokens.dart';
@@ -14,13 +16,17 @@ import 'wheel_painter.dart';
 
 const double _sheetRadius = 28;
 
+/// Height of the Next round bar.
+const double _pillHeight = 54;
+
 /// Opens the spin sheet for the round [controller] has just committed.
 ///
 /// Call it after `controller.spin()` returned a pocket, or on launch when
 /// `controller.needsResume` (pass `resume: true` for the short landing). The
 /// sheet animates the wheel, settles the round exactly once, shows the result
 /// and closes with "Next round". It can't be dismissed before the round is
-/// settled. The future completes when the sheet closes.
+/// settled; after that a downward swipe, the scrim, Escape or Back close it
+/// like "Next round". The future completes when the sheet closes.
 Future<void> showWheelSheet(
   BuildContext context,
   GameController controller, {
@@ -41,39 +47,21 @@ Future<void> showWheelSheet(
           rotorStart: rnd.nextDouble() * 2 * math.pi,
           ballStart: rnd.nextDouble() * 2 * math.pi,
         );
-  final tokens = context.tokens;
   var verify = false;
-  await showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    isDismissible: false,
+  await showPaneSheet<void>(
+    context,
+    sheet: false,
+    // The sheet drags itself (below), so the route's own drag is off.
     enableDrag: false,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(_sheetRadius)),
-    ),
-    builder: (ctx) => DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: const BorderRadius.vertical(
-          top: Radius.circular(_sheetRadius),
-        ),
-      ),
-      child: SizedBox(
-        height: MediaQuery.sizeOf(ctx).height * 0.88,
-        child: MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.6,
-          child: _WheelSheet(
-            controller: controller,
-            plan: plan,
-            reduced: reduced,
-            onVerify: () => verify = true,
-          ),
-        ),
-      ),
+    builder: (ctx) => _WheelSheet(
+      controller: controller,
+      plan: plan,
+      reduced: reduced,
+      onVerify: () => verify = true,
     ),
   );
+  // Pulled down or tapped away on the result: the same as "Next round".
+  if (controller.state.phase == Phase.settled) controller.nextRound();
   // The Fairness sheet opens on the caller's context once this one is gone.
   if (verify && context.mounted) await showFairnessSheet(context, controller);
 }
@@ -118,6 +106,16 @@ class _WheelSheetState extends State<_WheelSheet>
   Settlement? _settlement;
   bool _failed = false;
 
+  // Pull-down to dismiss, once the result shows. The sheet follows the
+  // finger; a flick or a pull past a third of its height closes it, anything
+  // less springs back. The result list takes the drag while it is scrolled.
+  double _pull = 0;
+  bool _listAtTop = true;
+  VelocityTracker? _velocity;
+  int? _pullPointer; // the pointer that started the pull
+  bool _closing = false;
+  late final AnimationController _snap;
+
   @override
   void initState() {
     super.initState();
@@ -127,6 +125,8 @@ class _WheelSheetState extends State<_WheelSheet>
     _stake =
         '${bets.length} ${bets.length == 1 ? 'bet' : 'bets'}'
         ' · ${_n(sum)} on the table';
+    _snap = AnimationController.unbounded(vsync: this);
+    _snap.addListener(() => setState(() => _pull = _snap.value));
     _glow = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 300),
@@ -149,6 +149,7 @@ class _WheelSheetState extends State<_WheelSheet>
   @override
   void dispose() {
     _ticker.dispose();
+    _snap.dispose();
     _glow.dispose();
     _breathe.dispose();
     _confetti.dispose();
@@ -182,6 +183,39 @@ class _WheelSheetState extends State<_WheelSheet>
       _land();
       _settle();
     }
+  }
+
+  /// Closes this sheet's own route, once, and only while it is still the
+  /// active top route (Back during the slide has already closed it).
+  void _close(ModalRoute<Object?>? route) {
+    if (_closing || !mounted || route == null) return;
+    if (!route.isActive || !route.isCurrent) return;
+    _closing = true;
+    Navigator.of(context).pop();
+  }
+
+  void _release(double height, {bool cancelled = false}) {
+    final v = _velocity?.getVelocity().pixelsPerSecond.dy ?? 0;
+    _velocity = null;
+    _pullPointer = null;
+    if (_pull <= 0 || _closing) return;
+    final route = ModalRoute.of(context);
+    final close = !cancelled && (v > 700 || _pull > height / 3);
+    final to = close ? height : 0.0;
+    if (widget.reduced) {
+      setState(() => _pull = to);
+      if (close) _close(route);
+      return;
+    }
+    _snap
+      ..value = _pull
+      ..animateTo(
+        to,
+        duration: Duration(milliseconds: close ? 180 : 260),
+        curve: close ? Curves.easeOut : Motion.spring,
+      ).whenComplete(() {
+        if (close) _close(route);
+      });
   }
 
   void _land() {
@@ -222,8 +256,9 @@ class _WheelSheetState extends State<_WheelSheet>
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final reduced = widget.reduced;
-    return PopScope(
-      canPop: _settlement != null || _failed,
+    final dismissible = _settlement != null || _failed;
+    final sheet = PopScope(
+      canPop: dismissible,
       child: LayoutBuilder(
         builder: (context, box) {
           // Room the text below the wheel needs at the largest text scale, so
@@ -358,9 +393,32 @@ class _WheelSheetState extends State<_WheelSheet>
               ),
             ],
           );
-          return Stack(
+          final stack = Stack(
             children: [
               column,
+              // The grabber shows only once the sheet can be pulled down.
+              Positioned(
+                top: 6,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: AnimatedOpacity(
+                    duration: glide,
+                    opacity: done ? 1 : 0,
+                    child: Center(
+                      child: Container(
+                        key: const ValueKey('grabber'),
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: tokens.text2.withValues(alpha: 0.5),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               if (_pieces.isNotEmpty)
                 Positioned.fill(
                   child: IgnorePointer(
@@ -375,7 +433,60 @@ class _WheelSheetState extends State<_WheelSheet>
                 ),
             ],
           );
+          return NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              if (n.depth == 0) _listAtTop = n.metrics.pixels <= 0.5;
+              return false;
+            },
+            child: stack,
+          );
         },
+      ),
+    );
+    final height = MediaQuery.sizeOf(context).height * 0.88;
+    // Raw pointer events: they never fight the list's own scrolling. While
+    // spinning, nothing here reacts.
+    return Listener(
+      onPointerDown: (e) {
+        if (!dismissible || _snap.isAnimating || _pullPointer != null) return;
+        _pullPointer = e.pointer;
+        _velocity = VelocityTracker.withKind(e.kind)
+          ..addPosition(e.timeStamp, e.position);
+      },
+      onPointerMove: (e) {
+        final v = _velocity;
+        if (v == null || e.pointer != _pullPointer) return;
+        v.addPosition(e.timeStamp, e.position);
+        final dy = e.delta.dy;
+        if (dy > 0 && (_pull > 0 || _listAtTop)) {
+          setState(() => _pull += dy);
+        } else if (dy < 0 && _pull > 0) {
+          setState(() => _pull = math.max(0, _pull + dy));
+        }
+      },
+      onPointerUp: (e) {
+        if (e.pointer == _pullPointer) _release(height);
+      },
+      onPointerCancel: (e) {
+        if (e.pointer == _pullPointer) _release(height, cancelled: true);
+      },
+      child: Transform.translate(
+        offset: Offset(0, _pull),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(_sheetRadius),
+            ),
+          ),
+          child: SizedBox(
+            height: height,
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.6,
+              child: sheet,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -626,7 +737,10 @@ class _ResultState extends State<_Result> with SingleTickerProviderStateMixin {
               stops: [0, math.max(0.0, 1 - 16 / math.max(b.height, 1)), 1],
             ).createShader(b),
             child: ListView(
-              padding: const EdgeInsets.only(bottom: 16),
+              // No bounce: a pull at the top belongs to the sheet.
+              physics: const ClampingScrollPhysics(),
+              // Room for the last row to scroll clear of the Next round bar.
+              padding: const EdgeInsets.only(bottom: 16 + _pillHeight),
               children: [
                 Center(child: numberRow),
                 Center(
@@ -876,7 +990,7 @@ class _PillButtonState extends State<_PillButton> {
             curve: Curves.easeOut,
             child: Container(
               width: double.infinity,
-              height: 54,
+              height: _pillHeight,
               alignment: Alignment.center,
               foregroundDecoration: _focused
                   ? BoxDecoration(

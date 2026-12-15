@@ -84,6 +84,10 @@ final class TablesideApi {
   Future<SessionResponse> session() async =>
       _parse(await _json('GET', '/v1/session'), SessionResponse.fromJson);
 
+  /// `GET /v1/stats`.
+  Future<StatsResponse> stats() async =>
+      _parse(await _json('GET', '/v1/stats'), StatsResponse.fromJson);
+
   /// `POST /v1/rounds`. Idempotent by `roundId`.
   Future<RoundResponse> spin(RoundRequest r) async => _parse(
     await _json('POST', '/v1/rounds', body: r.toJson()),
