@@ -1,0 +1,2 @@
+# Fake SEED_KEY for server tests (bytes 0..31), not a real secret.
+1fac05e0b6fb52543f59e59633dd4864facad9c5:server/test/support/pg_harness.dart:generic-api-key:14
