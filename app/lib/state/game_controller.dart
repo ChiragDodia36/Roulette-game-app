@@ -99,6 +99,10 @@ final class GameController extends ChangeNotifier {
     return counts;
   }
 
+  /// The server's all-time totals from `GET /v1/stats`, or null on device and
+  /// until the first answer.
+  StatsResponse? get serverStats => null;
+
   /// Tries the server again. Does nothing on device.
   Future<void> retry() async {}
 

@@ -47,6 +47,9 @@ Widget _app(
     controller: c,
     clock: clock,
     settings: PrefsSettingsStore(prefs: _prefs),
+    // Round one has no countdown; these tests are about later rounds.
+    readCoachSeen: () async => true,
+    writeCoachSeen: () async {},
   ),
 );
 

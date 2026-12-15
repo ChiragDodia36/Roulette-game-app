@@ -353,7 +353,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.textContaining('Tap a line for a split'), findsOneWidget);
+    expect(find.text('Pick a chip: tap the 100 chip.'), findsOneWidget);
     await tester.tap(find.text('Got it'));
     await tester.pump();
     expect(find.text('Got it'), findsNothing);
@@ -414,9 +414,7 @@ void main() {
         // The scaled table sits centred in the screen's content column.
         final area = tester.getRect(find.byType(TableLayout));
         expect(grid.center.dx, closeTo(area.center.dx, 1), reason: '$size');
-        final tipRect = tester.getRect(
-          find.textContaining('Tap a line for a split'),
-        );
+        final tipRect = tester.getRect(find.textContaining('Pick a chip'));
         // A scrolling table is clipped to its viewport.
         final view = find.byType(SingleChildScrollView);
         final seen = view.evaluate().isEmpty
@@ -429,7 +427,9 @@ void main() {
       // Number rows are never under 28 pt; a short area scrolls instead.
       expect(grid.height / 14, greaterThanOrEqualTo(27.99), reason: '$size');
       final scrolls = find.byType(SingleChildScrollView).evaluate().isNotEmpty;
-      expect(scrolls, size.height <= 667 || tip, reason: '$size tip=$tip');
+      // The guide's lines are one line tall, so a tall screen no longer
+      // scrolls just because the card is up.
+      expect(scrolls, size.height <= 667, reason: '$size tip=$tip');
       return grid;
     }
 

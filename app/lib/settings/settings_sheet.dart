@@ -6,6 +6,7 @@ import '../app.dart';
 import '../fairness/fairness_sheet.dart';
 import '../layout/pane_scope.dart';
 import '../state/game_controller.dart';
+import '../stats/stats_sheet.dart';
 import '../theme/tokens.dart';
 import '../version.dart';
 import 'recovery_sheets.dart';
@@ -194,6 +195,11 @@ class _SettingsBodyState extends State<_SettingsBody> {
                     _dragging = false;
                     _applyScale(f);
                   },
+                ),
+                _Row(
+                  title: 'Your stats',
+                  chevron: true,
+                  onTap: () => showStatsSheet(context, _c),
                 ),
                 _Row(
                   title: 'Lucky phrase',

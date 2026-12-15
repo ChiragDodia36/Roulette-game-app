@@ -114,6 +114,11 @@ final class ServerGameController extends GameController {
   @override
   List<int>? get pocketCounts => _counts;
 
+  StatsResponse? _stats;
+
+  @override
+  StatsResponse? get serverStats => _stats;
+
   @override
   Duration? get rateLimitedFor => _limitedFor;
 
@@ -709,6 +714,7 @@ final class ServerGameController extends GameController {
   void _newAccount() {
     _generation++;
     _counts = null;
+    _stats = null;
   }
 
   @override
@@ -719,6 +725,7 @@ final class ServerGameController extends GameController {
       final s = await _api.stats();
       if (_disposed || seq != _statsSeq || generation != _generation) return;
       _counts = s.pocketCounts;
+      _stats = s;
       notifyListeners();
     } on Object {
       // Keep the last counts.

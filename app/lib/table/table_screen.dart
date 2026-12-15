@@ -15,8 +15,10 @@ import '../layout/pane_scope.dart';
 import '../app.dart';
 import '../settings/settings_sheet.dart';
 import '../settings/settings_store.dart';
+import '../stats/stats_sheet.dart';
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
+import '../web/install_guide.dart';
 import '../web/install_hint.dart'
     if (dart.library.js_interop) '../web/install_hint_web.dart'
     as hint;
@@ -27,6 +29,7 @@ import 'result_strip.dart';
 import 'table_fx.dart';
 import 'table_geometry.dart';
 import 'table_layout.dart';
+import 'waking_rotor.dart';
 
 String _n(int v) =>
     v.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
@@ -158,6 +161,18 @@ class _TableScreenState extends State<TableScreen>
   /// The first-use bet tips card.
   bool _coachVisible = false;
 
+  /// The guide's place in the first round: 0 pick the 100 chip, 1 tap Red,
+  /// 2 ended (the plain tip stays), 3 Red was placed.
+  int _guide = 0;
+  int _guideStartChip = 10;
+
+  /// True only in the player's first round ever: no auto-spin countdown, the
+  /// player presses Spin themselves.
+  bool _firstRound = false;
+
+  /// False until the saved "tips seen" answer is in; no countdown before.
+  bool _coachRead = false;
+
   /// The Add to Home Screen hint. Never shows while the bet tips do.
   bool _hintDue = false;
 
@@ -229,12 +244,69 @@ class _TableScreenState extends State<TableScreen>
     } on Object {
       seen = true;
     }
-    if (mounted &&
-        !seen &&
-        _c.state.table.total == 0 &&
-        _c.state.history.isEmpty) {
+    if (!mounted) return;
+    // Round one has no countdown, whether or not the card can show (a bet
+    // may already be down), and nothing counts down before this is known.
+    final first = !seen && _c.state.history.isEmpty;
+    _coachRead = true;
+    _firstRound = first;
+    if (first && _c.state.table.total == 0) {
+      _guideStartChip = _c.selectedChip;
+      _guide = _guideStartChip == _guideChip ? 1 : 0;
       setState(() => _coachVisible = true);
+      _announceGuide();
     }
+    _syncCountdown();
+  }
+
+  static const _guideChip = 100;
+  static final _red = BetSpot.even(BetKind.red);
+
+  /// Moves the guide on when the player did what it asked, and ends it (the
+  /// plain tip stays) as soon as they do something else. Their own bet stays.
+  void _syncGuide() {
+    if (!_coachVisible) return;
+    // Undo or Clear took the bet away: ask for Red again.
+    if (_guide == 3 &&
+        _c.state.phase == Phase.betting &&
+        _c.state.table.stacks.isEmpty) {
+      // Red with another chip would be the wrong bet: pick 100 first.
+      if (_c.selectedChip == _guideChip) {
+        _setGuide(1);
+      } else {
+        _guideStartChip = _c.selectedChip;
+        _setGuide(0);
+      }
+      return;
+    }
+    if (_guide >= 2) return;
+    final stacks = _c.state.table.stacks;
+    if (stacks.isNotEmpty) {
+      _setGuide(_guide == 1 && stacks.containsKey(_red) ? 3 : 2);
+      return;
+    }
+    final chip = _c.selectedChip;
+    if (_guide == 0 && chip == _guideChip) {
+      _setGuide(1);
+    } else if (_guide == 0 ? chip != _guideStartChip : chip != _guideChip) {
+      _setGuide(2);
+    }
+  }
+
+  void _setGuide(int step) {
+    if (_guide == step) return;
+    setState(() => _guide = step);
+    _announceGuide();
+  }
+
+  /// Says the guide's current line to a screen reader.
+  void _announceGuide() {
+    if (!mounted || _guide == 2) return;
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      _CoachCard.lines[_guide],
+      TextDirection.ltr,
+    );
   }
 
   Future<void> _loadHint() async {
@@ -263,9 +335,11 @@ class _TableScreenState extends State<TableScreen>
     }
   }
 
-  Future<void> _dismissCoach() async {
-    if (!_coachVisible) return;
-    setState(() => _coachVisible = false);
+  /// Hides the card and remembers it was seen. With [always] the answer is
+  /// saved even when the card never showed (a round-one bet was already down).
+  Future<void> _dismissCoach({bool always = false}) async {
+    if (!_coachVisible && !always) return;
+    if (_coachVisible) setState(() => _coachVisible = false);
     try {
       await (widget.writeCoachSeen?.call() ??
           SharedPreferencesAsync().setBool(TableScreen._coachKey, true));
@@ -309,6 +383,8 @@ class _TableScreenState extends State<TableScreen>
   void _syncCountdown() {
     final armed =
         _autoSpin &&
+        _coachRead &&
+        !_firstRound &&
         _c.ready &&
         _c.state.phase == Phase.betting &&
         !_c.busy &&
@@ -467,6 +543,12 @@ class _TableScreenState extends State<TableScreen>
     } else if (!_c.connected) {
       _statsAsked = false;
     }
+    // A first round that settled, here or after a resume, is over for good.
+    if (_firstRound && st.history.isNotEmpty) {
+      _firstRound = false;
+      unawaited(_dismissCoach(always: true));
+    }
+    _syncGuide();
     _syncCountdown();
     if (!_c.needsResume) _resumed = false;
     if (!_resumed && _c.ready && _c.needsResume) {
@@ -479,9 +561,11 @@ class _TableScreenState extends State<TableScreen>
 
   Future<void> _spin() async {
     final pocket = await _c.spin();
+    final wasFirst = _firstRound;
+    if (pocket != null) _firstRound = false;
     if (pocket != null && mounted) {
       // The wheel sheet covers the table, so the tip's reflow is unseen.
-      unawaited(_dismissCoach());
+      unawaited(_dismissCoach(always: wasFirst));
       await showWheelSheet(context, _c);
     }
     // Dismissed after the result without "Next round" (e.g. Back).
@@ -596,6 +680,7 @@ class _TableScreenState extends State<TableScreen>
         );
         // Fixed height, so the broke state never shifts the table; two lines
         // tall once text is enlarged.
+        final showRotor = !_c.offline && _c.waking;
         final status = _order(
           0,
           SizedBox(
@@ -605,6 +690,10 @@ class _TableScreenState extends State<TableScreen>
             ),
             child: Row(
               children: [
+                if (showRotor) ...[
+                  const WakingRotor(),
+                  const SizedBox(width: Space.s),
+                ],
                 Expanded(
                   child: Text(
                     _c.offline
@@ -698,6 +787,7 @@ class _TableScreenState extends State<TableScreen>
                         controller: _c,
                         onPressChanged: _setPressed,
                         fx: _fx,
+                        guideSpot: _coachVisible && _guide == 1 ? _red : null,
                       ),
                     ),
                   ),
@@ -717,9 +807,12 @@ class _TableScreenState extends State<TableScreen>
                   // One card at a time: the tip first,
                   // then the install hint.
                   if (_coachVisible)
-                    _CoachCard(onDismiss: _dismissCoach)
+                    _CoachCard(step: _guide, onDismiss: _dismissCoach)
                   else if (_hintDue)
-                    _InstallHint(onDismiss: _dismissHint),
+                    _InstallHint(
+                      onDismiss: _dismissHint,
+                      onShow: () => showInstallGuide(context),
+                    ),
                 ],
               );
             },
@@ -732,7 +825,11 @@ class _TableScreenState extends State<TableScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ChipSelector(controller: _c, fx: _fx),
+                ChipSelector(
+                  controller: _c,
+                  fx: _fx,
+                  guideChip: _coachVisible && _guide == 0 ? _guideChip : null,
+                ),
                 ActionBar(
                   controller: _c,
                   onSpin: _spin,
@@ -791,6 +888,7 @@ class _TableScreenState extends State<TableScreen>
                               latestKey: s.rounds.isEmpty
                                   ? null
                                   : s.rounds.first.nonce,
+                              onStats: () => showStatsSheet(context, _c),
                             ),
                           ),
                         ),
@@ -985,15 +1083,27 @@ class _FairChip extends StatelessWidget {
   }
 }
 
-/// One-time tips card above the chips, clear of the table.
+/// One-time card above the chips. In the first round it is the guide: one
+/// line for each step, then the plain tip once the guide has ended.
 class _CoachCard extends StatelessWidget {
-  const _CoachCard({required this.onDismiss});
+  const _CoachCard({required this.step, required this.onDismiss});
 
+  /// 0 and 1 are the guide's steps, 2 the plain tip, 3 after Red was placed.
+  final int step;
   final VoidCallback onDismiss;
+
+  /// The line for each [step].
+  static const lines = [
+    'Pick a chip: tap the 100 chip.',
+    'Now tap Red to place your bet.',
+    'Tap a number to bet. Tap a line for a split or corner, \u203a for a row.',
+    'Nice. Press Spin when you\'re ready.',
+  ];
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final reduced = MediaQuery.disableAnimationsOf(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.s),
       child: DecoratedBox(
@@ -1006,10 +1116,19 @@ class _CoachCard extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  'Tap a number to bet. Tap a line for a split or corner, '
-                  '› for a row.',
-                  style: TypeScale.caption.copyWith(color: t.text),
+                // The announcement speaks it; the card only shows it.
+                child: AnimatedSwitcher(
+                  duration: reduced
+                      ? Duration.zero
+                      : const Duration(milliseconds: 150),
+                  child: Align(
+                    key: ValueKey(step),
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      lines[step],
+                      style: TypeScale.caption.copyWith(color: t.text),
+                    ),
+                  ),
                 ),
               ),
               TextButton(
@@ -1030,13 +1149,31 @@ class _CoachCard extends StatelessWidget {
 
 /// Quiet card above the chips: how to install the game from iOS Safari.
 class _InstallHint extends StatelessWidget {
-  const _InstallHint({required this.onDismiss});
+  const _InstallHint({required this.onDismiss, required this.onShow});
 
   final VoidCallback onDismiss;
+
+  /// Opens the illustrated guide.
+  final VoidCallback onShow;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    // Large text: "Show me" goes under the words instead of squeezing them.
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final text = Text(
+      'Add Tableside to your Home Screen: tap Share, then Add to '
+      'Home Screen.',
+      style: TypeScale.caption.copyWith(color: t.text),
+    );
+    final show = TextButton(
+      onPressed: onShow,
+      style: TextButton.styleFrom(
+        foregroundColor: t.accent,
+        minimumSize: const Size(44, 44),
+      ),
+      child: const Text('Show me'),
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.s),
       child: DecoratedBox(
@@ -1049,12 +1186,14 @@ class _InstallHint extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  'Add Tableside to your Home Screen: tap Share, then Add to '
-                  'Home Screen.',
-                  style: TypeScale.caption.copyWith(color: t.text),
-                ),
+                child: stacked
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [text, show],
+                      )
+                    : text,
               ),
+              if (!stacked) show,
               IconButton(
                 tooltip: 'Dismiss',
                 onPressed: onDismiss,

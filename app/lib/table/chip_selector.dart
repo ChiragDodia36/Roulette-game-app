@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
 import 'casino_chip.dart';
+import 'guide_glow.dart';
 import 'table_fx.dart';
 
 /// Row of the five chips. The selected chip grows and wears a white ring; chips the
@@ -11,7 +12,15 @@ import 'table_fx.dart';
 /// explain why they're refused.
 class ChipSelector extends StatelessWidget {
   /// Creates the selector for [controller].
-  const ChipSelector({super.key, required this.controller, this.fx});
+  const ChipSelector({
+    super.key,
+    required this.controller,
+    this.fx,
+    this.guideChip,
+  });
+
+  /// The chip the first-bet guide points at, or null.
+  final int? guideChip;
 
   /// Where a placed chip's toss starts; null when no ghosts are drawn.
   final TableFx? fx;
@@ -37,6 +46,7 @@ class ChipSelector extends StatelessWidget {
                   cell: cell,
                   value: v,
                   faceKey: fx?.chipKey(v),
+                  guided: guideChip == v,
                   selected: controller.selectedChip == v,
                   affordable: controller.canAfford(v),
                   onTap: () {
@@ -69,6 +79,7 @@ class _Chip extends StatefulWidget {
     required this.cell,
     required this.value,
     required this.faceKey,
+    required this.guided,
     required this.selected,
     required this.affordable,
     required this.onTap,
@@ -79,6 +90,9 @@ class _Chip extends StatefulWidget {
 
   /// Marks the chip face for the toss ghost.
   final GlobalKey? faceKey;
+
+  /// Wears the first-bet guide's glow.
+  final bool guided;
   final bool selected;
   final bool affordable;
   final VoidCallback onTap;
@@ -131,47 +145,57 @@ class _ChipState extends State<_Chip> {
             child: SizedBox(
               width: widget.cell,
               height: widget.cell,
-              child: Center(
-                child: AnimatedOpacity(
-                  opacity: widget.affordable ? 1 : 0.35,
-                  duration: d,
-                  child: AnimatedScale(
-                    scale: (sel ? 1.12 : 1) * (_down ? 0.97 : 1),
-                    duration: _down && d > Duration.zero
-                        ? const Duration(milliseconds: 100)
-                        : d,
-                    curve: Curves.easeOutBack,
-                    child: AnimatedContainer(
-                      duration: d,
-                      curve: Curves.easeOutCubic,
-                      padding: const EdgeInsets.all(3),
-                      // Selection is the white ring; keyboard focus adds an
-                      // outer one so it shows on the selected chip too.
-                      foregroundDecoration: _focus
-                          ? BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: t.text2,
-                                width: 2,
-                                strokeAlign: BorderSide.strokeAlignOutside,
-                              ),
-                            )
-                          : null,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: sel ? t.text : Colors.transparent,
-                          width: 2,
-                        ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  if (widget.guided)
+                    const Positioned.fill(
+                      child: Padding(
+                        padding: EdgeInsets.all(2),
+                        child: GuideGlow(circle: true),
                       ),
-                      child: CasinoChip(
-                        key: widget.faceKey,
-                        value: v,
-                        diameter: _face,
+                    ),
+                  AnimatedOpacity(
+                    opacity: widget.affordable ? 1 : 0.35,
+                    duration: d,
+                    child: AnimatedScale(
+                      scale: (sel ? 1.12 : 1) * (_down ? 0.97 : 1),
+                      duration: _down && d > Duration.zero
+                          ? const Duration(milliseconds: 100)
+                          : d,
+                      curve: Curves.easeOutBack,
+                      child: AnimatedContainer(
+                        duration: d,
+                        curve: Curves.easeOutCubic,
+                        padding: const EdgeInsets.all(3),
+                        // Selection is the white ring; keyboard focus adds an
+                        // outer one so it shows on the selected chip too.
+                        foregroundDecoration: _focus
+                            ? BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: t.text2,
+                                  width: 2,
+                                  strokeAlign: BorderSide.strokeAlignOutside,
+                                ),
+                              )
+                            : null,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: sel ? t.text : Colors.transparent,
+                            width: 2,
+                          ),
+                        ),
+                        child: CasinoChip(
+                          key: widget.faceKey,
+                          value: v,
+                          diameter: _face,
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
           ),

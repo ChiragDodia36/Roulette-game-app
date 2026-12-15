@@ -85,6 +85,8 @@ class ActionBar extends StatelessWidget {
               canSpin: can && !empty && controller.connected,
               blocked: controller.offline
                   ? 'Offline'
+                  : controller.waking
+                  ? 'Waking the table…'
                   : controller.connected
                   ? null
                   : 'Connecting…',
