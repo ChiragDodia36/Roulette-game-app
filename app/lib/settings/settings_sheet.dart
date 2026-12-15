@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../fairness/fairness_sheet.dart';
+import '../layout/pane_scope.dart';
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
 import '../version.dart';
@@ -66,26 +67,29 @@ class _SettingsBodyState extends State<_SettingsBody> {
   Future<void> _delete() async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Delete your data?'),
-        content: Text(
-          _c.isServer
-              ? 'This erases your chips, your rounds and your recovery phrase '
-                    'from our server and this browser. It can\'t be undone.'
-              : 'This erases your chips and rounds from this device. '
-                    'It can\'t be undone.',
+      useSafeArea: false,
+      builder: (_) => InControlPane(
+        child: AlertDialog(
+          title: const Text('Delete your data?'),
+          content: Text(
+            _c.isServer
+                ? 'This erases your chips, your rounds and your recovery phrase '
+                      'from our server and this browser. It can\'t be undone.'
+                : 'This erases your chips and rounds from this device. '
+                      'It can\'t be undone.',
+          ),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Delete'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
       ),
     );
     if (ok != true || !mounted) return;
@@ -96,20 +100,23 @@ class _SettingsBodyState extends State<_SettingsBody> {
     unawaited(
       showDialog<void>(
         context: context,
+        useSafeArea: false,
         barrierDismissible: false,
-        builder: (_) => const PopScope(
-          canPop: false,
-          child: AlertDialog(
-            content: Row(
-              children: [
-                SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                SizedBox(width: Space.l),
-                Text('Deleting\u2026'),
-              ],
+        builder: (_) => const InControlPane(
+          child: PopScope(
+            canPop: false,
+            child: AlertDialog(
+              content: Row(
+                children: [
+                  SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(width: Space.l),
+                  Text('Deleting\u2026'),
+                ],
+              ),
             ),
           ),
         ),

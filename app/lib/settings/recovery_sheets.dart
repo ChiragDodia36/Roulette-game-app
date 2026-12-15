@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../layout/pane_scope.dart';
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
 
@@ -12,16 +13,9 @@ Future<T?> showPanel<T>(
   Widget child, {
   bool enableDrag = true,
 }) {
-  return showModalBottomSheet<T>(
-    context: context,
+  return showPaneSheet<T>(
+    context,
     enableDrag: enableDrag,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: context.tokens.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
-    ),
-    clipBehavior: Clip.antiAlias,
     builder: (_) => child,
   );
 }

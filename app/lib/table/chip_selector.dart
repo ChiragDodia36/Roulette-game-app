@@ -19,35 +19,56 @@ class ChipSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: controller,
-      builder: (context, _) => Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          for (final v in GameController.chipValues)
-            _Chip(
-              value: v,
-              selected: controller.selectedChip == v,
-              affordable: controller.canAfford(v),
-              onTap: () {
-                if (controller.selectedChip != v && controller.canAfford(v)) {
-                  HapticFeedback.selectionClick();
-                }
-                controller.selectChip(v);
-              },
-            ),
-        ],
+      builder: (context, _) => LayoutBuilder(
+        builder: (context, box) {
+          // Each chip gets a 44 to 56 pt cell; the face shrinks with it. Under
+          // 5 x 44 the row scrolls sideways rather than clip a chip.
+          final n = GameController.chipValues.length;
+          final cell = (box.maxWidth / n).clamp(_minCell, _maxCell);
+          final row = Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              for (final v in GameController.chipValues)
+                _Chip(
+                  cell: cell,
+                  value: v,
+                  selected: controller.selectedChip == v,
+                  affordable: controller.canAfford(v),
+                  onTap: () {
+                    if (controller.selectedChip != v &&
+                        controller.canAfford(v)) {
+                      HapticFeedback.selectionClick();
+                    }
+                    controller.selectChip(v);
+                  },
+                ),
+            ],
+          );
+          return cell * n > box.maxWidth + 0.01
+              ? SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: row,
+                )
+              : row;
+        },
       ),
     );
   }
 }
 
+const double _minCell = 44;
+const double _maxCell = 56;
+
 class _Chip extends StatefulWidget {
   const _Chip({
+    required this.cell,
     required this.value,
     required this.selected,
     required this.affordable,
     required this.onTap,
   });
 
+  final double cell;
   final int value;
   final bool selected;
   final bool affordable;
@@ -58,7 +79,7 @@ class _Chip extends StatefulWidget {
 }
 
 class _ChipState extends State<_Chip> {
-  static const double _face = 44;
+  double get _face => widget.cell - 12;
 
   bool _down = false;
   bool _focus = false;
@@ -99,8 +120,8 @@ class _ChipState extends State<_Chip> {
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTap,
             child: SizedBox(
-              width: 56,
-              height: 56,
+              width: widget.cell,
+              height: widget.cell,
               child: Center(
                 child: AnimatedOpacity(
                   opacity: widget.affordable ? 1 : 0.35,

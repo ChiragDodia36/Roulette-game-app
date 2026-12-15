@@ -74,12 +74,30 @@ final class GameController extends ChangeNotifier {
   /// True while a server request is slow to answer. Always false on device.
   bool get waking => false;
 
+  /// Set while the server refuses this network's launch as `rate_limited`:
+  /// how long it asked us to wait. Null otherwise, and always on device.
+  Duration? get rateLimitedFor => null;
+
   /// False while a server game has no session yet; spinning, the auto-spin
   /// countdown and free chips wait for it. Always true on device.
   bool get connected => true;
 
   /// True when rounds are played on the server.
   bool get isServer => false;
+
+  /// Asks the server for the pocket counts in the background. Failures are
+  /// ignored and the last counts stay. Does nothing on device.
+  Future<void> refreshStats() async {}
+
+  /// How often each pocket 0..36 came up over the player's spins, or null
+  /// until known. On device it counts the saved results (the last 20).
+  List<int>? get pocketCounts {
+    final counts = List.filled(37, 0);
+    for (final p in _state.history) {
+      counts[p]++;
+    }
+    return counts;
+  }
 
   /// Tries the server again. Does nothing on device.
   Future<void> retry() async {}

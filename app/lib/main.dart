@@ -18,9 +18,6 @@ Future<void> main() async {
     final text = await rootBundle.loadString('assets/fonts/Roboto_LICENSE.txt');
     yield LicenseEntryWithLineBreaks(const ['Roboto'], text);
   });
-  if (!kIsWeb) {
-    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-  }
   final controller = _apiUrl.isEmpty
       ? GameController(PrefsGameStore())
       : ServerGameController(
