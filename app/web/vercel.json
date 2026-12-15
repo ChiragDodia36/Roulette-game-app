@@ -3,6 +3,8 @@
   "cleanUrls": false,
   "trailingSlash": false,
   "rewrites": [
+    { "source": "/:page(privacy|terms|faq)", "destination": "/:page.html" },
+    { "source": "/:page(privacy|terms|faq).html", "destination": "/:page.html" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [

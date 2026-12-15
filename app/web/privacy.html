@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="What Tableside Roulette stores, what it never collects, and how to delete your data.">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <title>Privacy · Tableside Roulette</title>
+  <style>
+    :root {
+      --bg: #000; --surface: #161618; --line: #2A2A2D; --text: #fff; --text2: #8A8A8E;
+      --accent: #C9C2FF; --accent-end: #BDF0DA;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font: 1.0625rem/1.55 -apple-system, BlinkMacSystemFont, system-ui, "Helvetica Neue", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-underline-offset: 0.15em; }
+    header {
+      position: sticky; top: 0; z-index: 1;
+      padding: max(0.75rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) 0.75rem max(1.25rem, env(safe-area-inset-left));
+      background: rgba(0, 0, 0, 0.72);
+      -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+    }
+    nav {
+      max-width: 40rem; margin: 0 auto;
+      display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;
+    }
+    nav a {
+      display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.75rem;
+      color: var(--text2); text-decoration: none; font-size: 0.9375rem;
+      transition: color 120ms ease-out, transform 100ms ease-out;
+    }
+    nav a:hover, nav a[aria-current="page"] { color: var(--text); }
+    nav a:active { transform: scale(0.97); }
+    nav .back { color: var(--accent); font-weight: 500; }
+    nav .pages { display: flex; gap: 1.1rem; }
+    .ring { width: 1.125rem; height: 1.125rem; flex: none; }
+    main { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+    h1 {
+      margin: 0.5rem 0 0.5rem; font-size: clamp(2rem, 7vw, 2.75rem);
+      line-height: 1.08; letter-spacing: -0.025em; font-weight: 700;
+    }
+    .lede { margin: 0 0 2rem; color: var(--text2); font-size: 1.125rem; }
+    section {
+      background: var(--surface); border-radius: 1.25rem;
+      padding: 1.25rem 1.375rem; margin: 0 0 0.875rem;
+    }
+    h2 { margin: 0 0 0.5rem; font-size: 1.1875rem; line-height: 1.3; letter-spacing: -0.01em; font-weight: 600; }
+    section p { margin: 0 0 0.75rem; }
+    section p:last-child, section ul:last-child { margin-bottom: 0; }
+    ul { margin: 0 0 0.75rem; padding-left: 1.2rem; }
+    li { margin: 0.35rem 0; }
+    li::marker { color: var(--accent); }
+    .muted { color: var(--text2); }
+    footer {
+      max-width: 40rem; margin: 0 auto;
+      padding: 1.5rem 1.25rem max(2.5rem, env(safe-area-inset-bottom));
+      border-top: 1px solid var(--line); color: var(--text2); font-size: 0.875rem; letter-spacing: 0.005em;
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      header { background: #000; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    }
+    @media (prefers-contrast: more) {
+      section { border: 1px solid var(--text2); }
+      .muted, .lede, footer, nav a { color: #C7C7CC; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      nav a { transition: none; }
+      nav a:active { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <nav aria-label="Tableside">
+      <a class="back" href="/">
+        <svg class="ring" viewBox="0 0 24 24" aria-hidden="true">
+          <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C9C2FF"/><stop offset="1" stop-color="#BDF0DA"/></linearGradient></defs>
+          <circle cx="12" cy="12" r="9.5" fill="none" stroke="url(#g)" stroke-width="2.5"/>
+          <circle cx="16.75" cy="3.77" r="2.3" fill="#fff"/>
+        </svg>
+        Back to the table
+      </a>
+      <span class="pages">
+        <a href="/privacy" aria-current="page">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="/faq">FAQ</a>
+      </span>
+    </nav>
+  </header>
+
+  <main>
+    <h1>Privacy</h1>
+    <p class="lede">Tableside knows as little about you as it can and still keep your chips. There are no accounts, no names and no tracking.</p>
+
+    <section>
+      <h2>What's stored</h2>
+      <ul>
+        <li><strong>An anonymous device id and token.</strong> Your browser gets a random id and a secret token the first time you open Tableside. The token stays in your browser's storage. Our server keeps only a one-way hash of it, never the token itself.</li>
+        <li><strong>Your recovery phrase.</strong> The 12 words are made from your token and live on your own device. They're shown to you so you can move your chips to another browser. Anyone with the phrase can open your chips, so keep it private.</li>
+        <li><strong>Your gameplay.</strong> The server keeps your chip balance, your bets, each spin's result and the fairness details (seeds and your lucky phrase) so you can check any spin.</li>
+        <li><strong>Your IP address, briefly.</strong> It's used in memory to rate-limit requests and keep the free servers running. It isn't saved with your account. It may appear in the hosting providers' short-lived request logs.</li>
+        <li><strong>Settings on your device.</strong> Things like auto-spin and your 18+ confirmation stay in your browser and never leave it.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>What isn't</h2>
+      <p>No names, no email addresses, no phone numbers. No ads, no analytics, no tracking scripts and no cookies. Your data is never sold or shared for marketing. There's nothing to buy, so there's no payment data either.</p>
+    </section>
+
+    <section>
+      <h2>How long it's kept</h2>
+      <ul>
+        <li>The full details of each spin are kept for 30 days, then trimmed.</li>
+        <li>Individual rounds are kept for 180 days, then folded into your totals and deleted.</li>
+        <li>If you don't visit for 90 days, your chips and everything tied to them are deleted automatically.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Delete your data</h2>
+      <p>Open Settings and tap <strong>Delete my data</strong>. It erases your chips and your rounds from our server and from that browser right away, and your recovery phrase stops working. It can't be undone.</p>
+    </section>
+
+    <section>
+      <h2>Where it runs</h2>
+      <p>The app is served by Vercel, the server runs on Render and the database is on Neon. They host the data for Tableside and don't use it for anything else under their terms.</p>
+    </section>
+
+    <section>
+      <h2>Contact</h2>
+      <p>Questions about your data? Write to [contact email].</p>
+      <p class="muted">If this policy changes, the new version will be posted here with a new date.</p>
+    </section>
+  </main>
+
+  <footer>
+    Free play-money simulation for entertainment. No real money, no prizes, nothing to buy. 18+ only.<br>
+    Last updated 14 December 2026.
+  </footer>
+</body>
+</html>

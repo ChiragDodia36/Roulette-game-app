@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="Answers about Tableside Roulette: real money, fairness, chips, recovery phrase and rules.">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <title>FAQ · Tableside Roulette</title>
+  <style>
+    :root {
+      --bg: #000; --surface: #161618; --line: #2A2A2D; --text: #fff; --text2: #8A8A8E;
+      --accent: #C9C2FF; --accent-end: #BDF0DA;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font: 1.0625rem/1.55 -apple-system, BlinkMacSystemFont, system-ui, "Helvetica Neue", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-underline-offset: 0.15em; }
+    header {
+      position: sticky; top: 0; z-index: 1;
+      padding: max(0.75rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) 0.75rem max(1.25rem, env(safe-area-inset-left));
+      background: rgba(0, 0, 0, 0.72);
+      -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+    }
+    nav {
+      max-width: 40rem; margin: 0 auto;
+      display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;
+    }
+    nav a {
+      display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.75rem;
+      color: var(--text2); text-decoration: none; font-size: 0.9375rem;
+      transition: color 120ms ease-out, transform 100ms ease-out;
+    }
+    nav a:hover, nav a[aria-current="page"] { color: var(--text); }
+    nav a:active { transform: scale(0.97); }
+    nav .back { color: var(--accent); font-weight: 500; }
+    nav .pages { display: flex; gap: 1.1rem; }
+    .ring { width: 1.125rem; height: 1.125rem; flex: none; }
+    main { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+    h1 {
+      margin: 0.5rem 0 0.5rem; font-size: clamp(2rem, 7vw, 2.75rem);
+      line-height: 1.08; letter-spacing: -0.025em; font-weight: 700;
+    }
+    .lede { margin: 0 0 2rem; color: var(--text2); font-size: 1.125rem; }
+    section {
+      background: var(--surface); border-radius: 1.25rem;
+      padding: 1.25rem 1.375rem; margin: 0 0 0.875rem;
+    }
+    h2 { margin: 0 0 0.5rem; font-size: 1.1875rem; line-height: 1.3; letter-spacing: -0.01em; font-weight: 600; }
+    section p { margin: 0 0 0.75rem; }
+    section p:last-child, section ul:last-child { margin-bottom: 0; }
+    ul { margin: 0 0 0.75rem; padding-left: 1.2rem; }
+    li { margin: 0.35rem 0; }
+    li::marker { color: var(--accent); }
+    .muted { color: var(--text2); }
+    footer {
+      max-width: 40rem; margin: 0 auto;
+      padding: 1.5rem 1.25rem max(2.5rem, env(safe-area-inset-bottom));
+      border-top: 1px solid var(--line); color: var(--text2); font-size: 0.875rem; letter-spacing: 0.005em;
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      header { background: #000; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    }
+    @media (prefers-contrast: more) {
+      section { border: 1px solid var(--text2); }
+      .muted, .lede, footer, nav a { color: #C7C7CC; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      nav a { transition: none; }
+      nav a:active { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <nav aria-label="Tableside">
+      <a class="back" href="/">
+        <svg class="ring" viewBox="0 0 24 24" aria-hidden="true">
+          <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C9C2FF"/><stop offset="1" stop-color="#BDF0DA"/></linearGradient></defs>
+          <circle cx="12" cy="12" r="9.5" fill="none" stroke="url(#g)" stroke-width="2.5"/>
+          <circle cx="16.75" cy="3.77" r="2.3" fill="#fff"/>
+        </svg>
+        Back to the table
+      </a>
+      <span class="pages">
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="/faq" aria-current="page">FAQ</a>
+      </span>
+    </nav>
+  </header>
+
+  <main>
+    <h1>FAQ</h1>
+    <p class="lede">Quick answers about Tableside.</p>
+
+    <section>
+      <h2>What is Tableside?</h2>
+      <p>A free European roulette table you can play in your browser, with results you can check yourself. No ads, no accounts, nothing to buy.</p>
+    </section>
+
+    <section>
+      <h2>Is it real money?</h2>
+      <p>No. You play with free chips that have no value. There are no prizes and nothing to cash out.</p>
+    </section>
+
+    <section>
+      <h2>How do I know the spins are fair?</h2>
+      <p>Before you bet, our server picks the result and locks it with a fingerprint (a hash) that you can see. It can't change the result after that. Once the spin is done, you get the key that made it, so you can check it matches.</p>
+      <p>Open Fairness and tap <strong>Verify last spin</strong> to check it in the app, or copy the command and run it yourself.</p>
+    </section>
+
+    <section>
+      <h2>Why did my chips reset?</h2>
+      <p>Your chips are tied to the browser you play in. A new browser or device, or clearing your browser data, starts you fresh with 10,000 chips. To bring your chips back, use your recovery phrase.</p>
+      <p>On iPhone and iPad, Safari and the Home Screen app keep separate storage, so they count as two browsers. Use your recovery phrase to move between them.</p>
+    </section>
+
+    <section>
+      <h2>How do I add it to my Home Screen?</h2>
+      <p>On iPhone or iPad, open Tableside in Safari, tap Share, then <strong>Add to Home Screen</strong>. It opens full screen, like an app.</p>
+    </section>
+
+    <section>
+      <h2>What's the recovery phrase?</h2>
+      <p>Twelve words in Settings that open your chips on another browser or device. Write them down and keep them private: anyone with them can play your chips. Tap <strong>Use a recovery phrase</strong> on the new device to restore.</p>
+    </section>
+
+    <section>
+      <h2>What happens when I'm offline?</h2>
+      <p>The app still opens, but spins need the server, so betting waits until you're back online. Nothing is lost.</p>
+    </section>
+
+    <section>
+      <h2>How do I delete my data?</h2>
+      <p>Open Settings and tap <strong>Delete my data</strong>. If you don't visit for 90 days, your data is deleted automatically. More in the <a href="/privacy">privacy policy</a>.</p>
+    </section>
+
+    <section>
+      <h2>Which rules does it use?</h2>
+      <ul>
+        <li><strong>European single zero:</strong> 37 pockets, 0 to 36, with one green zero.</li>
+        <li><strong>La Partage:</strong> when zero wins, even-money bets get half their stake back.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    Free play-money simulation for entertainment. No real money, no prizes, nothing to buy. 18+ only.<br>
+    Last updated 14 December 2026.
+  </footer>
+</body>
+</html>
