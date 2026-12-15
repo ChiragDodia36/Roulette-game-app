@@ -1,0 +1,84 @@
+name: Backup
+
+# Encrypted nightly dump of the production database, kept 14 days as a run
+# artifact (the free database plan only restores about 6 hours back).
+# Needs the repository secrets NEON_DATABASE_URL and BACKUP_PASSPHRASE; without
+# either the run stops before dumping anything.
+#
+# The repo is public, so the dump is only ever written encrypted: pg_dump
+# pipes straight into gpg and nothing unencrypted touches the disk.
+#
+# Restore (download and unzip the artifact first):
+#   gpg --decrypt db-YYYYMMDD.dump.gpg | pg_restore --no-owner -d "$TARGET_URL"
+
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Check secrets
+        id: gate
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::notice::NEON_DATABASE_URL or BACKUP_PASSPHRASE is not set; skipping backup. Nothing was dumped or uploaded."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      # pg_dump refuses to dump a server newer than itself, and the runner's
+      # stock client lags the hosted server. The server version can't be read
+      # before connecting, so install the newest client from the PostgreSQL
+      # apt repo (17 or later); a newer pg_dump dumps older servers fine.
+      - name: Install PostgreSQL client
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client
+          major=$(ls /usr/lib/postgresql | sort -V | tail -1)
+          if [ "$major" -lt 17 ]; then
+            echo "::error::Newest PostgreSQL client is $major; need 17 or later."
+            exit 1
+          fi
+          echo "/usr/lib/postgresql/$major/bin" >> "$GITHUB_PATH"
+      - name: Dump and encrypt
+        id: dump
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="db-$(date -u +%Y%m%d).dump.gpg"
+          pg_dump --version
+          # The passphrase goes in on fd 3, never on the command line or in logs.
+          pg_dump --no-owner --format=custom "$DATABASE_URL" \
+            | gpg --batch --yes --pinentry-mode loopback --symmetric \
+                --cipher-algo AES256 --passphrase-fd 3 --output "$file" \
+                3<<< "$BACKUP_PASSPHRASE"
+          size=$(stat -c %s "$file")
+          if [ "$size" -le 1024 ]; then
+            echo "::error::Encrypted dump is only $size bytes; not uploading."
+            exit 1
+          fi
+          echo "Encrypted dump: $size bytes."
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          name: ${{ steps.dump.outputs.file }}
+          path: ${{ steps.dump.outputs.file }}
+          retention-days: 14
+          if-no-files-found: error
