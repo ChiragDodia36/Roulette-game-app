@@ -100,6 +100,66 @@ void main() {
     });
   });
 
+  group('ORIGIN_SECRET (web proxy)', () {
+    const secret = 'a-very-long-origin-secret-0123456789';
+    const src = ClientIpSource.header('cf-connecting-ip');
+    String ip(Map<String, String> h, {String? s = secret}) =>
+        clientIp(req(h), src, originSecret: s);
+    const viaProxy = {
+      'x-origin-secret': secret,
+      'x-real-ip': '5.6.7.8',
+      'cf-connecting-ip': '9.9.9.9',
+    };
+
+    test('a matching secret uses x-real-ip', () {
+      expect(ip(viaProxy), '5.6.7.8');
+      expect(ip({...viaProxy, 'x-real-ip': '2001:db8::1'}), '2001:db8::1');
+    });
+
+    test('wrong, missing or unconfigured secret ignores x-real-ip', () {
+      expect(ip({...viaProxy, 'x-origin-secret': 'nope'}), '9.9.9.9');
+      expect(ip({...viaProxy, 'x-origin-secret': '${secret}x'}), '9.9.9.9');
+      expect(ip({...viaProxy}..remove('x-origin-secret')), '9.9.9.9');
+      expect(ip(viaProxy, s: null), '9.9.9.9');
+    });
+
+    test('an invalid x-real-ip falls back', () {
+      for (final bad in ['', 'not-an-ip', '1.2.3', '1.2.3.4, 5.6.7.8']) {
+        expect(ip({...viaProxy, 'x-real-ip': bad}), '9.9.9.9', reason: bad);
+      }
+    });
+
+    test('visitors sharing a cf-connecting-ip get separate buckets', () async {
+      final handler = buildHandler(
+        FakeGameApi(),
+        const Config(clientIpSource: src, originSecret: secret),
+        log: Log(sink: (_) {}),
+      );
+      Future<int> create(String real) async => (await handler(
+        Request(
+          'POST',
+          Uri.parse('http://x/v1/devices'),
+          headers: {...viaProxy, 'x-real-ip': real},
+          context: {'shelf.io.connection_info': _Conn('10.0.0.1')},
+        ),
+      )).statusCode;
+      for (var i = 0; i < 30; i++) {
+        expect(await create('5.6.7.8'), 201);
+      }
+      expect(await create('5.6.7.8'), 429);
+      expect(await create('5.6.7.9'), 201);
+    });
+
+    test('config rejects a short secret', () {
+      expect(
+        () => Config.fromEnv({'ORIGIN_SECRET': 'short'}),
+        throwsFormatException,
+      );
+      expect(Config.fromEnv({'ORIGIN_SECRET': secret}).originSecret, secret);
+      expect(Config.fromEnv({}).originSecret, isNull);
+    });
+  });
+
   group('GET /_diag/ip', () {
     Future<Response> diag(Config c, {String method = 'GET'}) async =>
         buildHandler(FakeGameApi(), c, log: Log(sink: (_) {}))(

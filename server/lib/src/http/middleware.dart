@@ -107,9 +107,37 @@ String routeTemplate(String path) {
   return 'unmatched';
 }
 
-/// The caller's IP key, resolved by [source]; falls back to the socket
-/// address when the chosen header or chain position is missing.
-String clientIp(Request request, ClientIpSource source) {
+/// Constant-time equality over UTF-8 bytes; a length mismatch is false.
+bool _secretEquals(String a, String b) {
+  final x = utf8.encode(a), y = utf8.encode(b);
+  if (x.length != y.length) return false;
+  var diff = 0;
+  for (var i = 0; i < x.length; i++) {
+    diff |= x[i] ^ y[i];
+  }
+  return diff == 0;
+}
+
+/// The caller's IP key. When [originSecret] is set and the request carries
+/// the same `x-origin-secret` (the web proxy), a valid `x-real-ip` wins.
+/// Otherwise it is resolved by [source]; falls back to the socket address
+/// when the chosen header or chain position is missing.
+String clientIp(
+  Request request,
+  ClientIpSource source, {
+  String? originSecret,
+}) {
+  final sent = request.headers['x-origin-secret'];
+  if (originSecret != null &&
+      sent != null &&
+      _secretEquals(sent, originSecret)) {
+    final real = request.headers['x-real-ip']?.trim();
+    if (real != null &&
+        real.length <= 45 &&
+        InternetAddress.tryParse(real) != null) {
+      return real;
+    }
+  }
   String? pick;
   final n = source.xffFromRight;
   if (n != null) {
@@ -282,9 +310,13 @@ ApiFailure rateLimited(Duration wait) => ApiFailure(
 
 /// Per-IP request limit (everything except `/healthz`). Stores the IP in the
 /// request context for handlers.
-Middleware ipLimit(RateLimits limits, ClientIpSource source) =>
+Middleware ipLimit(
+  RateLimits limits,
+  ClientIpSource source, {
+  String? originSecret,
+}) =>
     (inner) => (request) {
-      final ip = clientIp(request, source);
+      final ip = clientIp(request, source, originSecret: originSecret);
       if (request.url.path != 'healthz') {
         final wait = limits.ip.take(ip);
         if (wait != null) throw rateLimited(wait);
@@ -338,7 +370,9 @@ Handler withMiddleware(
     .addMiddleware(requestLog(log, now: now))
     .addMiddleware(cors(config.allowedOrigins))
     .addMiddleware(errorMapper(log))
-    .addMiddleware(ipLimit(limits, config.clientIpSource))
+    .addMiddleware(
+      ipLimit(limits, config.clientIpSource, originSecret: config.originSecret),
+    )
     .addMiddleware(bodyLimit())
     .addMiddleware(config.diagIp ? diagIp() : (inner) => inner)
     .addHandler(router);
