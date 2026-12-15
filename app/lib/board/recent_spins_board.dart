@@ -10,6 +10,9 @@ const int hotColdAfter = 10;
 const double _chip = 28;
 const double _gap = 6;
 
+/// The title row is a 44 pt target once it opens the stats.
+const double _statsTitleH = 44;
+
 /// The Recent spins board: the last results as chips, a stats strip, hot and
 /// cold numbers and a reminder that spins are independent. Parts that do not
 /// fit the height are dropped from the bottom up; it scrolls as a last resort.
@@ -20,7 +23,11 @@ class RecentSpinsBoard extends StatelessWidget {
     required this.history,
     required this.pocketCounts,
     this.latestKey,
+    this.onStats,
   });
+
+  /// Opens "Your stats" from the title; null leaves the title plain.
+  final VoidCallback? onStats;
 
   /// The last results, newest first.
   final List<int> history;
@@ -42,9 +49,9 @@ class RecentSpinsBoard extends StatelessWidget {
         final k = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3);
         // Only whole parts: the title and at least one full row of chips, or
         // nothing at all. Older chips are dropped by whole rows.
-        final rowsFit =
-            ((box.maxHeight - (20 + Space.s) * k + _gap) / (_chip + _gap))
-                .floor();
+        final titleH = onStats == null ? (20 + Space.s) * k : _statsTitleH;
+        final rowsFit = ((box.maxHeight - titleH + _gap) / (_chip + _gap))
+            .floor();
         if (rowsFit < 1) return const SizedBox.shrink();
         final rows = wanted < rowsFit ? wanted : rowsFit;
         final shown = history.take(rows * perRow).toList();
@@ -52,7 +59,7 @@ class RecentSpinsBoard extends StatelessWidget {
         final spins = counts == null ? 0 : counts.fold<int>(0, (a, b) => a + b);
         final hasHot = counts != null && spins >= hotColdAfter;
         final fixed =
-            (20 + Space.s) * k + // title and its gap
+            titleH + // title and its gap
             rows * (_chip + _gap) +
             Space.m +
             (hasHot ? 60 : 36) * k + // hot/cold or its placeholder
@@ -79,8 +86,8 @@ class RecentSpinsBoard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _Title(count: history.length),
-                const SizedBox(height: Space.s),
+                _Title(count: history.length, onStats: onStats),
+                if (onStats == null) const SizedBox(height: Space.s),
                 _Chips(history: shown, latestKey: latestKey),
                 if (bars > 0) ...[
                   const SizedBox(height: Space.m),
@@ -95,7 +102,7 @@ class RecentSpinsBoard extends StatelessWidget {
                     ),
                   )
                 else
-                  _HotCold(counts: counts),
+                  HotCold(counts: counts),
                 const SizedBox(height: Space.m),
                 Text(
                   'Every spin is independent. Past numbers don\'t change the odds.',
@@ -115,13 +122,42 @@ class RecentSpinsBoard extends StatelessWidget {
 }
 
 class _Title extends StatelessWidget {
-  const _Title({required this.count});
+  const _Title({required this.count, this.onStats});
 
   final int count;
+  final VoidCallback? onStats;
 
   @override
   Widget build(BuildContext context) {
     final style = TypeScale.caption.copyWith(color: context.tokens.text2);
+    final open = onStats;
+    if (open != null) {
+      return Semantics(
+        container: true,
+        button: true,
+        label: 'Recent spins, opens your stats',
+        excludeSemantics: true,
+        onTap: open,
+        child: InkWell(
+          onTap: open,
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
+            height: _statsTitleH,
+            child: Row(
+              children: [
+                Expanded(child: Text('Recent spins', style: style)),
+                Text('Your stats', style: style),
+                Icon(
+                  Icons.chevron_right,
+                  size: 18,
+                  color: context.tokens.text2,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Row(
       children: [
         Expanded(child: Text('Recent spins', style: style)),
@@ -345,8 +381,10 @@ class _Bar extends StatelessWidget {
   }
 }
 
-class _HotCold extends StatelessWidget {
-  const _HotCold({required this.counts});
+/// Hot and cold numbers side by side, from [counts] (37 entries).
+class HotCold extends StatelessWidget {
+  /// Creates the row.
+  const HotCold({super.key, required this.counts});
 
   final List<int> counts;
 

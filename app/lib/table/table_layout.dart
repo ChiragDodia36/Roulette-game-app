@@ -10,6 +10,7 @@ import 'package:roulette_engine/roulette_engine.dart';
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
 import 'casino_chip.dart';
+import 'guide_glow.dart';
 import 'table_fx.dart';
 import 'table_geometry.dart';
 
@@ -25,7 +26,11 @@ class TableLayout extends StatefulWidget {
     required this.controller,
     this.onPressChanged,
     this.fx,
+    this.guideSpot,
   });
+
+  /// The spot the first-bet guide points at (a soft glow), or null.
+  final BetSpot? guideSpot;
 
   /// Where chip toss and payout ghosts are drawn; null draws none.
   final TableFx? fx;
@@ -287,6 +292,16 @@ class _TableLayoutState extends State<TableLayout>
                 ),
                 ..._grid(geo, tokens),
                 _Highlight(geo: geo, preview: _preview, tokens: tokens),
+                if (widget.guideSpot case final g?)
+                  Positioned.fromRect(
+                    key: const Key('guide-spot'),
+                    rect:
+                        (g.isInside
+                                ? geo.cellRect(g.pockets.first)
+                                : geo.rectOfOutside(g))
+                            .deflate(1.5),
+                    child: const GuideGlow(radius: _cellRadius),
+                  ),
                 ListenableBuilder(
                   listenable: _c,
                   builder: (_, _) => Stack(

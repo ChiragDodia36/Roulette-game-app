@@ -16,8 +16,50 @@ Future<T?> showPanel<T>(
   return showPaneSheet<T>(
     context,
     enableDrag: enableDrag,
-    builder: (_) => child,
+    builder: (_) => enableDrag ? PullDownToClose(child: child) : child,
   );
+}
+
+/// Closes the sheet when its list is pulled down past the top, which the
+/// sheet's own drag can't see because the list takes the gesture. A sheet that
+/// can't be dismissed (a `PopScope` above refuses) stays put.
+class PullDownToClose extends StatefulWidget {
+  /// Wraps [child], a sheet with a scrolling list.
+  const PullDownToClose({super.key, required this.child});
+
+  /// The sheet content.
+  final Widget child;
+
+  /// How far past the top counts as a pull, in points.
+  static const distance = 72.0;
+
+  @override
+  State<PullDownToClose> createState() => _PullDownToCloseState();
+}
+
+class _PullDownToCloseState extends State<PullDownToClose> {
+  double _pulled = 0;
+
+  bool _onScroll(ScrollNotification n) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    if (n is OverscrollNotification && n.overscroll < 0) {
+      _pulled += -n.overscroll; // clamping physics (web, Android)
+    } else if (n is ScrollUpdateNotification && n.metrics.pixels < 0) {
+      _pulled = -n.metrics.pixels; // bouncing physics (iOS)
+    } else if (n is ScrollEndNotification) {
+      final close = _pulled >= PullDownToClose.distance;
+      _pulled = 0;
+      if (close) Navigator.of(context).maybePop();
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: widget.child,
+      );
 }
 
 /// A sheet title with a 44 pt close button.

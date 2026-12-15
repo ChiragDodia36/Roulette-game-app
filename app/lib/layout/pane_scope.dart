@@ -59,12 +59,22 @@ class InControlPane extends StatelessWidget {
         : child;
     final pane = PaneScope.of(context).control;
     if (pane == null) {
-      return topInset > 0
-          ? Padding(
-              padding: EdgeInsets.only(top: topInset),
-              child: body,
-            )
-          : body;
+      // One column: a sheet keeps to the same side edges as the table (a
+      // side status bar or camera cutout), with the insets then spent.
+      final side = sheet ? MediaQuery.paddingOf(context) : EdgeInsets.zero;
+      final inset = EdgeInsets.fromLTRB(side.left, topInset, side.right, 0);
+      if (inset == EdgeInsets.zero) return body;
+      return Padding(
+        padding: inset,
+        child: sheet
+            ? MediaQuery.removePadding(
+                context: context,
+                removeLeft: true,
+                removeRight: true,
+                child: body,
+              )
+            : body,
+      );
     }
     final mq = MediaQuery.of(context);
     // The pane rect is already inside the safe area, so no insets inside it.
