@@ -35,7 +35,7 @@ jobs:
           tar -xzf "$tarball" gitleaks
           rm "$tarball"
       - name: Secret scan (full history)
-        run: ./gitleaks git --config .gitleaks.toml --redact --no-banner --exit-code 1 .
+        run: ./gitleaks git --config .gitleaks.toml --redact --no-banner --verbose --exit-code 1 .
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.44.9
