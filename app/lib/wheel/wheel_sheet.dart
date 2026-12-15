@@ -577,12 +577,18 @@ class _Failed extends StatelessWidget {
 const _reducedTotal = Duration(milliseconds: 800);
 
 /// Timeline of the result reveal, in milliseconds. The lead covers the
-/// switcher's fade-in so nothing animates unseen.
+/// switcher's fade-in so nothing animates unseen. The number flips through
+/// three wheel neighbours and lands (4 steps of 85 ms); the rows cascade in
+/// just before it settles. Reduce Motion: one 150 ms cross-fade.
 const int _leadMs = 125;
-const int _popMs = 320;
+const int _flipStepMs = 85;
+const int _flipSteps = 4;
+const int _flipMs = _flipStepMs * _flipSteps;
+const int _rowsAtMs = _flipMs - 80;
 const int _rowMs = 300;
 const int _rowStaggerMs = 40;
-const int _totalMs = _leadMs + 7 * _rowStaggerMs + _rowMs;
+const int _totalMs = _leadMs + _rowsAtMs + 7 * _rowStaggerMs + _rowMs;
+const int _fadeMs = 150;
 const int _confettiMs = 1600;
 
 class _Result extends StatefulWidget {
@@ -611,13 +617,10 @@ class _ResultState extends State<_Result> with SingleTickerProviderStateMixin {
     super.initState();
     _clock = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: _totalMs),
-    );
-    if (widget.reduced) {
-      _clock.value = 1;
-    } else {
-      _clock.forward();
-    }
+      duration: Duration(milliseconds: widget.reduced ? _fadeMs : _totalMs),
+      // The reduced fade is already the Reduce Motion version.
+      animationBehavior: AnimationBehavior.preserve,
+    )..forward();
   }
 
   @override
@@ -649,8 +652,23 @@ class _ResultState extends State<_Result> with SingleTickerProviderStateMixin {
     final pillColour = colour == PocketColor.black
         ? tokens.text
         : tokens.pocketColor(pocket);
-    final pop = _span(0, _popMs, Curves.easeOutBack);
-    final fade = _span(0, _popMs, Curves.easeOut);
+    // The wheel's neighbours before the winner, in the order the ball passed.
+    final at = EuropeanWheel.indexOf(pocket);
+    final flip = [
+      for (var k = _flipSteps - 1; k >= 1; k--)
+        EuropeanWheel.order[(at - k) % EuropeanWheel.pocketCount],
+      pocket,
+    ];
+    const numberStyle = TextStyle(
+      fontSize: 72,
+      fontWeight: FontWeight.w200,
+      height: 1.1,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+    final landed = Interval(
+      (_leadMs + _flipMs - 120) / _totalMs,
+      (_leadMs + _flipMs) / _totalMs,
+    );
     Widget netText(int v) => Text(
       v > 0 ? '+${_n(v)}' : (v < 0 ? '−${_n(-v)}' : 'Broke even'),
       style: TextStyle(
@@ -679,32 +697,27 @@ class _ResultState extends State<_Result> with SingleTickerProviderStateMixin {
     final numberRow = Semantics(
       label: 'Result $pocket $word',
       excludeSemantics: true,
-      child: AnimatedBuilder(
-        animation: _clock,
-        builder: (_, child) => Opacity(
-          opacity: fade.transform(_clock.value).clamp(0.0, 1.0),
-          child: Transform.scale(
-            scale: 0.9 + 0.1 * pop.transform(_clock.value),
-            child: child,
+      // Wraps, so the pill drops under the number when there's no room.
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: Space.m,
+        children: [
+          _FlipNumber(
+            clock: _clock,
+            numbers: flip,
+            style: numberStyle.copyWith(color: tokens.text),
+            reduced: widget.reduced,
           ),
-        ),
-        // Wraps, so the pill drops under the number when there's no room.
-        child: Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: Space.m,
-          children: [
-            Text(
-              '$pocket',
-              style: TextStyle(
-                color: tokens.text,
-                fontSize: 72,
-                fontWeight: FontWeight.w200,
-                height: 1.1,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+          AnimatedBuilder(
+            animation: _clock,
+            builder: (_, child) => Opacity(
+              opacity: widget.reduced
+                  ? _clock.value
+                  : landed.transform(_clock.value),
+              child: child,
             ),
-            Container(
+            child: Container(
               padding: const EdgeInsets.symmetric(
                 horizontal: Space.m,
                 vertical: Space.xs,
@@ -722,8 +735,8 @@ class _ResultState extends State<_Result> with SingleTickerProviderStateMixin {
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
     return Column(
@@ -797,18 +810,19 @@ class _ResultState extends State<_Result> with SingleTickerProviderStateMixin {
   Widget _outcomeRow(RouletteTokens tokens, int i) {
     final o = widget.settlement.outcomes[i];
     final rowIn = _span(
-      math.min(i, 7) * _rowStaggerMs,
+      _rowsAtMs + math.min(i, 7) * _rowStaggerMs,
       _rowMs,
       Curves.easeOutCubic,
     );
     return AnimatedBuilder(
       animation: _clock,
       builder: (_, child) {
-        final v = rowIn.transform(_clock.value);
+        // Reduce Motion: a plain fade with the rest of the sheet.
+        final v = widget.reduced ? _clock.value : rowIn.transform(_clock.value);
         return Opacity(
           opacity: v.clamp(0.0, 1.0),
           child: Transform.translate(
-            offset: Offset(0, 4 * (1 - v)),
+            offset: Offset(0, widget.reduced ? 0 : 8 * (1 - v)),
             child: child,
           ),
         );
@@ -861,6 +875,83 @@ class _ResultState extends State<_Result> with SingleTickerProviderStateMixin {
       ),
     );
   }
+}
+
+/// The big result number. It flips through [numbers] (wheel neighbours, then
+/// the winner) like the balance digits, sliding up one step every 85 ms, and
+/// is just the winner once landed. Under Reduce Motion it is the winner from
+/// the start, fading in with [clock].
+class _FlipNumber extends StatelessWidget {
+  const _FlipNumber({
+    required this.clock,
+    required this.numbers,
+    required this.style,
+    required this.reduced,
+  });
+
+  final Animation<double> clock;
+  final List<int> numbers;
+  final TextStyle style;
+  final bool reduced;
+
+  @override
+  Widget build(BuildContext context) {
+    final landed = Text('${numbers.last}', style: style);
+    if (reduced) return FadeTransition(opacity: clock, child: landed);
+    final probe = TextPainter(
+      text: TextSpan(text: '${numbers.last}', style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final box = probe.size;
+    probe.dispose();
+    Widget slot(int n, double dy) => OverflowBox(
+      maxWidth: double.infinity,
+      child: FractionalTranslation(
+        translation: Offset(0, dy),
+        child: Text('$n', style: style, softWrap: false),
+      ),
+    );
+    return AnimatedBuilder(
+      animation: clock,
+      child: landed,
+      builder: (_, done) {
+        final ms = clock.value * _totalMs - _leadMs;
+        if (ms >= _flipMs) return done!;
+        final k = (ms ~/ _flipStepMs).clamp(0, _flipSteps - 1);
+        final p = Curves.easeOutCubic.transform(
+          ((ms - k * _flipStepMs) / _flipStepMs).clamp(0.0, 1.0),
+        );
+        return SizedBox(
+          width: box.width,
+          height: box.height,
+          child: ClipRect(
+            clipper: const _VerticalClip(),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (k > 0) slot(numbers[k - 1], -p),
+                slot(numbers[k], 1 - p),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Clips to the box's height but not its width, so a two-digit neighbour
+/// slides through a one-digit slot.
+class _VerticalClip extends CustomClipper<Rect> {
+  const _VerticalClip();
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-size.width * 2, 0, size.width * 3, size.height);
+
+  @override
+  bool shouldReclip(_VerticalClip old) => false;
 }
 
 /// One confetto: a small rounded rectangle or circle that falls and drifts.

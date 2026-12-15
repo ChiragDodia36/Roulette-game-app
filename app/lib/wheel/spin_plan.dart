@@ -19,6 +19,7 @@ final class SpinPlan {
     this._capture,
     this._travel,
     this._onTrack,
+    this._settles,
   );
 
   /// Full spin: the ball runs the track counter-clockwise for at least
@@ -44,6 +45,7 @@ final class SpinPlan {
       0.8,
       _tau * ballRevolutions + extra,
       true,
+      true,
     );
   }
 
@@ -57,6 +59,7 @@ final class SpinPlan {
     0.6,
     math.pi,
     false,
+    true,
   );
 
   /// Reduced-motion landing: 1.2 s, no hops, ball near its pocket, settled
@@ -69,6 +72,7 @@ final class SpinPlan {
         0.15,
         0.5,
         0.5,
+        false,
         false,
       );
 
@@ -83,6 +87,7 @@ final class SpinPlan {
   final double _capture; // t at which the ball is captured
   final double _travel; // counter-clockwise ball travel before capture
   final bool _onTrack; // full spin: runs the track and hops
+  final bool _settles; // the ball wobbles and the number pops on capture
 
   /// Angle of [pocket] on the rotor: `indexOf(pocket) * 2π / 37`.
   static double pocketAngle(int pocket) =>
@@ -121,6 +126,39 @@ final class SpinPlan {
     double bump(double a, double b, double h) =>
         s > a && s < b ? h * math.sin(math.pi * (s - a) / (b - a)) : 0;
     return base + bump(0.3, 0.65, 0.04) + bump(0.65, 1.0, 0.02);
+  }
+
+  /// How long the ball wobbles in its pocket after capture.
+  static const wobbleDuration = Duration(milliseconds: 350);
+
+  /// How long the winning number pops after capture.
+  static const popDuration = Duration(milliseconds: 200);
+
+  /// Largest wobble of the ball around its pocket, radians (6 degrees).
+  static const wobbleAmplitude = 6 * math.pi / 180;
+
+  double _msSinceCapture(double t) =>
+      (_clamp(t) - _capture) * total.inMicroseconds / 1000;
+
+  /// Extra angle of the ball around its pocket at [t], radians, clockwise
+  /// positive: two damped swings over [wobbleDuration] after capture, then
+  /// exactly 0. Decorative: the pocket never changes. Always 0 for the
+  /// reduced-motion plan.
+  double ballWobble(double t) {
+    if (!_settles) return 0;
+    final s = _msSinceCapture(t) / wobbleDuration.inMilliseconds;
+    if (s <= 0 || s >= 1) return 0;
+    return wobbleAmplitude * math.exp(-3 * s) * math.sin(4 * math.pi * s);
+  }
+
+  /// Scale of the winning number at [t]: 1 up to 1.15 and back over
+  /// [popDuration] once the ball is captured, else 1. Always 1 for the
+  /// reduced-motion plan.
+  double numberPop(double t) {
+    if (!_settles) return 1;
+    final s = _msSinceCapture(t) / popDuration.inMilliseconds;
+    if (s <= 0 || s >= 1) return 1;
+    return 1 + 0.15 * math.sin(math.pi * s);
   }
 
   /// The pocket number currently under the ball, relative to the rotor.

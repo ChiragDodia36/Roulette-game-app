@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:roulette_engine/roulette_engine.dart';
@@ -23,6 +24,7 @@ import '../wheel/wheel_sheet.dart';
 import 'action_bar.dart';
 import 'chip_selector.dart';
 import 'result_strip.dart';
+import 'table_fx.dart';
 import 'table_geometry.dart';
 import 'table_layout.dart';
 
@@ -92,7 +94,8 @@ class TableScreen extends StatefulWidget {
 /// Windows shorter than this (in points) get the compact header.
 const double compactHeaderBelow = 700;
 
-class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
+class _TableScreenState extends State<TableScreen>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   static const _tick = Duration(milliseconds: 250);
 
   int _seenMessage = 0;
@@ -108,6 +111,18 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   /// foreground and this route is on top.
   Duration? _left;
   Timer? _countdown;
+
+  /// Fraction of the betting window left, for the capsule's ring. Follows
+  /// the real deadline every frame; once a second under Reduce Motion.
+  final ValueNotifier<double> _progress = ValueNotifier(1);
+  late final Ticker _ring = createTicker((_) {
+    _updateActive();
+    _progress.value = _fraction();
+  });
+  bool _reduced = false;
+
+  /// Chip toss and payout ghosts, drawn over the screen.
+  final TableFx _fx = TableFx();
 
   /// Which spoken countdown warnings were already made this round.
   bool _said10 = false;
@@ -165,6 +180,8 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _a11yNav = MediaQuery.accessibleNavigationOf(context);
+    _reduced = MediaQuery.disableAnimationsOf(context);
+    _syncRing();
     if (_store == null) {
       _store =
           widget.settings ??
@@ -264,6 +281,8 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     _countdown?.cancel();
     _toastTimer?.cancel();
     _recentTimer?.cancel();
+    _ring.dispose();
+    _progress.dispose();
     super.dispose();
   }
 
@@ -301,8 +320,10 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
       _said3 = false;
       _accrued = Duration.zero;
       _activeSince = null;
+      _progress.value = 1;
       _updateActive();
       _countdown = Timer.periodic(_tick, _onTick);
+      _syncRing();
       setState(() {});
     } else if (!armed && _countdown != null) {
       _stopCountdown();
@@ -316,7 +337,30 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     _left = null;
     _accrued = Duration.zero;
     _activeSince = null;
+    // _progress keeps its last value: the old capsule body is still fading
+    // out and listening. It resets when the next countdown starts.
+    _syncRing();
   }
+
+  /// Runs the ring's frame ticker only while a countdown is on and motion is
+  /// allowed.
+  void _syncRing() {
+    final want = _countdown != null && !_reduced;
+    if (want && !_ring.isActive) {
+      _ring.start();
+    } else if (!want && _ring.isActive) {
+      _ring.stop();
+    }
+  }
+
+  /// Active time spent in the betting window so far.
+  Duration _elapsed() =>
+      _accrued +
+      (_activeSince == null ? Duration.zero : _now() - _activeSince!);
+
+  double _fraction() =>
+      (1 - _elapsed().inMicroseconds / TableScreen.betWindow.inMicroseconds)
+          .clamp(0.0, 1.0);
 
   Duration _now() => widget.clock?.call() ?? _watch.elapsed;
 
@@ -340,12 +384,15 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   void _onTick(Timer _) {
     if (!mounted) return;
     _updateActive();
-    final elapsed =
-        _accrued +
-        (_activeSince == null ? Duration.zero : _now() - _activeSince!);
-    final left = TableScreen.betWindow - elapsed;
+    final left = TableScreen.betWindow - _elapsed();
     if (left > Duration.zero) {
       _announceCountdown(left);
+      if (_reduced) {
+        // Whole seconds: the ring is information, but it doesn't glide.
+        _progress.value =
+            (left.inMilliseconds / 1000).ceil() /
+            TableScreen.betWindow.inSeconds;
+      }
       setState(() => _left = left);
       return;
     }
@@ -397,6 +444,9 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
       _seenSettlement = st.lastSettlement;
       final net = st.lastSettlement?.net;
       if (net != null) {
+        if (!MediaQuery.disableAnimationsOf(context)) {
+          _fx.payout(st.lastSettlement!);
+        }
         _recentTimer?.cancel();
         _recentTimer = Timer(const Duration(seconds: 4), () {
           if (mounted) setState(() => _recentNet = null);
@@ -474,6 +524,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: _RollingNumber(
+                  key: _fx.balance,
                   value: s.balance,
                   fontSize: compact ? 32 : 56,
                 ),
@@ -613,6 +664,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                         ? 0
                         : (_left!.inMilliseconds / 1000).ceil(),
                     progress: progress,
+                    liveProgress: _progress,
                     net: _recentNet ?? 0,
                     onTap: s.history.isEmpty
                         ? null
@@ -645,6 +697,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                       child: TableLayout(
                         controller: _c,
                         onPressChanged: _setPressed,
+                        fx: _fx,
                       ),
                     ),
                   ),
@@ -679,7 +732,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ChipSelector(controller: _c),
+                ChipSelector(controller: _c, fx: _fx),
                 ActionBar(
                   controller: _c,
                   onSpin: _spin,
@@ -803,6 +856,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ],
+              Positioned.fill(child: GhostLayer(key: _fx.layer)),
               Positioned(
                 left: 0,
                 top: 0,
@@ -1063,11 +1117,40 @@ class _Toast extends StatelessWidget {
 
 /// The balance as big thin digits; each digit that changes rolls vertically
 /// inside a slot exactly one line tall. Commas and unchanged digits stay put.
-class _RollingNumber extends StatelessWidget {
-  const _RollingNumber({required this.value, this.fontSize = 56});
+class _RollingNumber extends StatefulWidget {
+  const _RollingNumber({super.key, required this.value, this.fontSize = 56});
 
   final int value;
   final double fontSize;
+
+  @override
+  State<_RollingNumber> createState() => _RollingNumberState();
+}
+
+class _RollingNumberState extends State<_RollingNumber>
+    with SingleTickerProviderStateMixin {
+  /// Reduce Motion: the digits don't roll; a change cross-fades instead.
+  late final AnimationController _fade = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 150),
+    // Already the reduced version: OS Reduce Motion must not shorten it.
+    animationBehavior: AnimationBehavior.preserve,
+    value: 1,
+  );
+
+  @override
+  void didUpdateWidget(_RollingNumber old) {
+    super.didUpdateWidget(old);
+    if (old.value != widget.value && MediaQuery.disableAnimationsOf(context)) {
+      _fade.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
 
   static const _style = TextStyle(
     fontWeight: FontWeight.w200,
@@ -1079,7 +1162,8 @@ class _RollingNumber extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final style = _style.copyWith(color: t.text, fontSize: fontSize);
+    final value = widget.value;
+    final style = _style.copyWith(color: t.text, fontSize: widget.fontSize);
     final chars = _n(value).split('');
     final reduced = MediaQuery.disableAnimationsOf(context);
     final d = reduced ? Duration.zero : const Duration(milliseconds: 300);
@@ -1090,48 +1174,51 @@ class _RollingNumber extends StatelessWidget {
     )..layout();
     final slot = probe.size;
     probe.dispose();
-    return Semantics(
-      label: 'Balance ${_n(value)}',
-      excludeSemantics: true,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < chars.length; i++)
-            if (chars[i] == ',')
-              Text(',', style: style)
-            else
-              // Keyed from the right so units stay units as the length grows.
-              ClipRect(
-                key: ValueKey(chars.length - i),
-                child: SizedBox(
-                  width: slot.width,
-                  height: slot.height,
-                  child: AnimatedSwitcher(
-                    duration: d,
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeOutCubic,
-                    layoutBuilder: (current, previous) => Stack(
-                      alignment: Alignment.center,
-                      children: [...previous, ?current],
-                    ),
-                    transitionBuilder: (child, anim) {
-                      final incoming = child.key == ValueKey(chars[i]);
-                      return SlideTransition(
-                        position: Tween(
-                          begin: Offset(0, incoming ? 1 : -1),
-                          end: Offset.zero,
-                        ).animate(anim),
-                        child: child,
-                      );
-                    },
-                    child: Center(
-                      key: ValueKey(chars[i]),
-                      child: Text(chars[i], style: style),
+    return FadeTransition(
+      opacity: Tween<double>(begin: 0.4, end: 1).animate(_fade),
+      child: Semantics(
+        label: 'Balance ${_n(value)}',
+        excludeSemantics: true,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < chars.length; i++)
+              if (chars[i] == ',')
+                Text(',', style: style)
+              else
+                // Keyed from the right so units stay units as the length grows.
+                ClipRect(
+                  key: ValueKey(chars.length - i),
+                  child: SizedBox(
+                    width: slot.width,
+                    height: slot.height,
+                    child: AnimatedSwitcher(
+                      duration: d,
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeOutCubic,
+                      layoutBuilder: (current, previous) => Stack(
+                        alignment: Alignment.center,
+                        children: [...previous, ?current],
+                      ),
+                      transitionBuilder: (child, anim) {
+                        final incoming = child.key == ValueKey(chars[i]);
+                        return SlideTransition(
+                          position: Tween(
+                            begin: Offset(0, incoming ? 1 : -1),
+                            end: Offset.zero,
+                          ).animate(anim),
+                          child: child,
+                        );
+                      },
+                      child: Center(
+                        key: ValueKey(chars[i]),
+                        child: Text(chars[i], style: style),
+                      ),
                     ),
                   ),
                 ),
-              ),
-        ],
+          ],
+        ),
       ),
     );
   }
