@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:roulette_engine/roulette_engine.dart';
 
@@ -50,9 +51,34 @@ class TableLayout extends StatefulWidget {
     };
   }
 
+  /// How a screen reader says [spot]: "Split 17 and 20", "Street 16 to 18",
+  /// "Corner 13, 14, 16, 17". Other spots read as in [betName].
+  static String spokenName(BetSpot spot) {
+    final p = spot.pockets;
+    return switch (spot.kind) {
+      BetKind.split => 'Split ${p.first} and ${p.last}',
+      BetKind.street => 'Street ${p.first} to ${p.last}',
+      BetKind.sixLine => 'Six line ${p.first} to ${p.last}',
+      BetKind.trio => 'Trio ${p.join(', ')}',
+      BetKind.corner => 'Corner ${p.join(', ')}',
+      BetKind.firstFour => 'First four ${p.join(', ')}',
+      _ => betName(spot),
+    };
+  }
+
+  /// Every line bet that covers number [n] (splits, street, corners, six
+  /// lines, trios, first four), from the engine's own spot list.
+  static List<BetSpot> lineBetsOn(int n) => [
+    for (final s in BetSpot.allSpots())
+      if (s.kind != BetKind.straight && s.isInside && s.pockets.contains(n)) s,
+  ];
+
   @override
   State<TableLayout> createState() => _TableLayoutState();
 }
+
+String _grouped(int v) =>
+    v.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 
 const double _cellRadius = 10;
 
@@ -152,7 +178,19 @@ class _TableLayoutState extends State<TableLayout>
   void _place(BetSpot spot) {
     final before = _c.state.table.total;
     _c.place(spot);
-    if (_c.state.table.total > before) HapticFeedback.selectionClick();
+    final added = _c.state.table.total - before;
+    if (added <= 0) return;
+    HapticFeedback.selectionClick();
+    if (MediaQuery.accessibleNavigationOf(context)) {
+      final name = TableLayout.spokenName(spot);
+      final avail = _c.state.available < 0 ? 0 : _c.state.available;
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        '${_grouped(added)} on ${name[0].toLowerCase()}${name.substring(1)}. '
+        '${_grouped(avail)} available.',
+        TextDirection.ltr,
+      );
+    }
   }
 
   void _cancel(PointerCancelEvent e) {
@@ -324,6 +362,7 @@ class _TableLayoutState extends State<TableLayout>
       required String name,
       Alignment align = Alignment.center,
       Alignment? betAlign,
+      List<BetSpot> lines = const [],
     }) => Positioned.fromRect(
       key: key,
       rect: r.deflate(1.5),
@@ -337,6 +376,17 @@ class _TableLayoutState extends State<TableLayout>
             excludeSemantics: true,
             enabled: _canBet,
             onTap: _canBet ? () => _place(spot) : null,
+            // Line bets can't be aimed at with a screen reader, so every
+            // number offers the ones it is part of.
+            customSemanticsActions: _canBet && lines.isNotEmpty
+                ? {
+                    for (final l in lines)
+                      CustomSemanticsAction(
+                        label: TableLayout.spokenName(l),
+                      ): () =>
+                          _place(l),
+                  }
+                : null,
             child: DecoratedBox(
               decoration: decoration,
               child: AnimatedAlign(
@@ -362,17 +412,23 @@ class _TableLayoutState extends State<TableLayout>
       fontWeight: FontWeight.w500,
     );
     final numStyle = TypeScale.gridNumber.copyWith(fontWeight: FontWeight.w500);
+    // Increase Contrast outlines every cell so the grid reads without colour.
+    final outline = MediaQuery.highContrastOf(context)
+        ? Border.all(color: t.text, width: 1)
+        : null;
     BoxDecoration pocket(int n) {
       final c = t.pocketColor(n);
       return BoxDecoration(
         color: c,
         borderRadius: BorderRadius.circular(_cellRadius),
+        border: outline,
       );
     }
 
     final outside = BoxDecoration(
       color: t.cardRaised,
       borderRadius: BorderRadius.circular(_cellRadius),
+      border: outline,
     );
 
     Widget outsideLabel(BetSpot s) {
@@ -441,7 +497,8 @@ class _TableLayoutState extends State<TableLayout>
           text('$n', numStyle),
           key: Key('cell-$n'),
           spot: BetSpot.straight(n),
-          name: '$n, ${EuropeanWheel.colorOf(n).name}',
+          name: n == 0 ? 'Zero' : '$n, ${EuropeanWheel.colorOf(n).name}',
+          lines: TableLayout.lineBetsOn(n),
           // Make room for the chip, anchored right of centre.
           betAlign: n == 0 ? null : const Alignment(-0.5, 0),
         ),

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../app.dart';
 import '../fairness/fairness_sheet.dart';
 import '../layout/pane_scope.dart';
 import '../state/game_controller.dart';
@@ -55,6 +56,19 @@ class _SettingsBody extends StatefulWidget {
 
 class _SettingsBodyState extends State<_SettingsBody> {
   late bool _auto = widget.autoSpin;
+
+  /// Text size factor shown on the slider; applied to the app when a drag
+  /// ends, so the sheet doesn't reflow under the finger.
+  late double _scale = AppSession.maybeOf(context)?.textScale.value ?? 1;
+  bool _dragging = false;
+
+  void _applyScale(double factor) {
+    setState(() => _scale = factor);
+    AppSession.maybeOf(context)?.textScale.value = factor;
+    widget.settings
+        .saveTextScale(factor)
+        .then<void>((_) {}, onError: (Object _) {});
+  }
 
   GameController get _c => widget.controller;
 
@@ -171,6 +185,16 @@ class _SettingsBodyState extends State<_SettingsBody> {
                   ),
                   onTap: () => _setAuto(!_auto),
                 ),
+                _TextSizeRow(
+                  factor: _scale,
+                  onChanged: (f) =>
+                      _dragging ? setState(() => _scale = f) : _applyScale(f),
+                  onChangeStart: () => _dragging = true,
+                  onChangeEnd: (f) {
+                    _dragging = false;
+                    _applyScale(f);
+                  },
+                ),
                 _Row(
                   title: 'Lucky phrase',
                   value: _c.state.fairness.clientSeed,
@@ -227,6 +251,67 @@ class _SettingsBodyState extends State<_SettingsBody> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The "Text size" row: five steps from 100% to 160%.
+class _TextSizeRow extends StatelessWidget {
+  const _TextSizeRow({
+    required this.factor,
+    required this.onChanged,
+    required this.onChangeStart,
+    required this.onChangeEnd,
+  });
+
+  final double factor;
+  final ValueChanged<double> onChanged;
+  final VoidCallback onChangeStart;
+  final ValueChanged<double> onChangeEnd;
+
+  static String _pct(double f) => '${(f * 100).round()}%';
+
+  double _step(double v) => textScaleSteps[v.round().clamp(0, 4)];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final index = textScaleSteps
+        .indexWhere((f) => (f - factor).abs() < 0.01)
+        .clamp(0, 4);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Text size',
+                  style: TypeScale.body.copyWith(color: t.text),
+                ),
+              ),
+              Text(
+                _pct(textScaleSteps[index]),
+                style: TypeScale.body.copyWith(color: t.text2),
+              ),
+            ],
+          ),
+          Slider(
+            value: index.toDouble(),
+            min: 0,
+            max: 4,
+            divisions: 4,
+            activeColor: t.accent,
+            inactiveColor: t.line,
+            semanticFormatterCallback: (v) => _pct(_step(v)),
+            onChangeStart: (_) => onChangeStart(),
+            onChanged: (v) => onChanged(_step(v)),
+            onChangeEnd: (v) => onChangeEnd(_step(v)),
+          ),
+        ],
       ),
     );
   }
@@ -300,6 +385,9 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    // Large text: the value gets its own full-width line under the title.
+    final stacked =
+        value != null && MediaQuery.textScalerOf(context).scale(1) > 1.3;
     return Semantics(
       button: onTap != null,
       child: InkWell(
@@ -315,8 +403,8 @@ class _Row extends StatelessWidget {
             child: Row(
               children: [
                 Flexible(
-                  flex: value == null ? 1 : 0,
-                  fit: value == null ? FlexFit.tight : FlexFit.loose,
+                  flex: value == null || stacked ? 1 : 0,
+                  fit: value == null || stacked ? FlexFit.tight : FlexFit.loose,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -329,10 +417,15 @@ class _Row extends StatelessWidget {
                           subtitle!,
                           style: TypeScale.caption.copyWith(color: t.text2),
                         ),
+                      if (stacked)
+                        Text(
+                          value!,
+                          style: TypeScale.body.copyWith(color: t.text2),
+                        ),
                     ],
                   ),
                 ),
-                if (value != null)
+                if (value != null && !stacked)
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.only(left: Space.m),

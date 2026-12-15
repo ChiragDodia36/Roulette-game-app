@@ -281,20 +281,17 @@ class _Bar extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  for (var i = 0; i < parts.length; i++) ...[
-                    if (i > 0) const Spacer(),
-                    Flexible(
-                      child: Text(
-                        '${parts[i].$1} ${stats.percent(parts[i].$2)}%',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: style,
-                      ),
-                    ),
+              // Labels wrap onto a second line at large text, never ellipsize.
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: Space.s,
+                  children: [
+                    for (final p in parts)
+                      Text('${p.$1} ${stats.percent(p.$2)}%', style: style),
                   ],
-                ],
+                ),
               ),
               const SizedBox(height: 4),
               SizedBox(

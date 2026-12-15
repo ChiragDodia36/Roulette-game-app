@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -88,6 +89,9 @@ class TableScreen extends StatefulWidget {
   State<TableScreen> createState() => _TableScreenState();
 }
 
+/// Windows shorter than this (in points) get the compact header.
+const double compactHeaderBelow = 700;
+
 class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   static const _tick = Duration(milliseconds: 250);
 
@@ -104,6 +108,10 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   /// foreground and this route is on top.
   Duration? _left;
   Timer? _countdown;
+
+  /// Which spoken countdown warnings were already made this round.
+  bool _said10 = false;
+  bool _said3 = false;
   late final Stopwatch _watch = Stopwatch()..start();
 
   /// Active time already counted, and when the current active stretch began
@@ -289,6 +297,8 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         _c.state.table.stacks.isNotEmpty;
     if (armed && _countdown == null) {
       _left = TableScreen.betWindow;
+      _said10 = false;
+      _said3 = false;
       _accrued = Duration.zero;
       _activeSince = null;
       _updateActive();
@@ -335,6 +345,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         (_activeSince == null ? Duration.zero : _now() - _activeSince!);
     final left = TableScreen.betWindow - elapsed;
     if (left > Duration.zero) {
+      _announceCountdown(left);
       setState(() => _left = left);
       return;
     }
@@ -350,6 +361,27 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     _stopCountdown();
     setState(() {});
     _spin();
+  }
+
+  /// With a screen reader: "Bets close in 10 seconds" at 10 s and "3 seconds"
+  /// at 3 s, once each per round. The Spin button's own label stays quiet.
+  void _announceCountdown(Duration left) {
+    if (!_a11yNav) return;
+    String? say;
+    if (left <= const Duration(seconds: 3) && !_said3) {
+      _said3 = _said10 = true;
+      say = '3 seconds';
+    } else if (left <= const Duration(seconds: 10) && !_said10) {
+      _said10 = true;
+      say = 'Bets close in 10 seconds';
+    }
+    if (say != null) {
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        say,
+        TextDirection.ltr,
+      );
+    }
   }
 
   void _onChange() {
@@ -428,202 +460,244 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
             : _left!.inMilliseconds / TableScreen.betWindow.inMilliseconds;
         final pane = PaneScope.of(context);
         final split = pane.isSplit;
-        final header = Row(
+        // Short windows (landscape phones, small phones, Safari with its
+        // toolbars) get a one-line balance; the split control pane goes by
+        // its own height.
+        final compact =
+            (split ? pane.control!.height : MediaQuery.sizeOf(context).height) <
+            compactHeaderBelow;
+        final balance = Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Balance',
-                    style: TypeScale.caption.copyWith(color: t.text2),
-                  ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: _RollingNumber(value: s.balance),
-                        ),
-                      ),
-                      if (_win > 0)
-                        _WinBadge(
-                          key: ValueKey(_winId),
-                          amount: _win,
-                          onEnd: () {
-                            if (mounted) {
-                              setState(() => _win = 0);
-                            }
-                          },
-                        ),
-                    ],
-                  ),
-                ],
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: _RollingNumber(
+                  value: s.balance,
+                  fontSize: compact ? 32 : 56,
+                ),
               ),
             ),
-            _OutlineIcon(
-              tooltip: 'Fairness',
-              icon: Icons.shield_outlined,
-              onPressed: () => showFairnessSheet(context, _c),
-            ),
-            _OutlineIcon(
-              tooltip: 'Rules',
-              icon: Icons.info_outline,
-              onPressed: () => showRulesSheet(context, _c),
-            ),
-            _OutlineIcon(
-              tooltip: 'Settings',
-              icon: Icons.tune,
-              onPressed: () => showSettingsSheet(
-                context,
-                controller: _c,
-                settings: _store!,
-                autoSpin: _autoSpin,
-                onAutoSpin: _setAutoSpin,
-                onReset: AppSession.maybeOf(context)?.reset ?? () {},
+            if (_win > 0)
+              _WinBadge(
+                key: ValueKey(_winId),
+                amount: _win,
+                onEnd: () {
+                  if (mounted) {
+                    setState(() => _win = 0);
+                  }
+                },
               ),
-            ),
           ],
         );
-        final status = // Fixed height, so the broke state never shifts the table.
-        SizedBox(
-          height: 44,
-          child: Row(
+        final header = _order(
+          0,
+          Row(
             children: [
               Expanded(
-                child: Text(
-                  _c.offline
-                      ? _c.rateLimitedFor != null
-                            ? _rateLimitedText(_c.rateLimitedFor!)
-                            : 'You\'re offline. Your chips are safe.'
-                      : _c.waking
-                      ? 'Waking the table\u2026'
-                      : s.canTopUp
-                      ? 'Out of chips'
-                      : onTable > 0
-                      ? '${_n(onTable)} on the table · '
-                            '${_n(s.available < 0 ? 0 : s.available)} available'
-                      : 'Tap a number to place a bet',
-                  style: TypeScale.caption.copyWith(color: t.text2),
+                child: compact
+                    ? Row(
+                        children: [
+                          Text(
+                            'Balance',
+                            style: TypeScale.caption.copyWith(color: t.text2),
+                          ),
+                          const SizedBox(width: Space.s),
+                          Expanded(child: balance),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Balance',
+                            style: TypeScale.caption.copyWith(color: t.text2),
+                          ),
+                          balance,
+                        ],
+                      ),
+              ),
+              _OutlineIcon(
+                tooltip: 'Fairness',
+                icon: Icons.shield_outlined,
+                onPressed: () => showFairnessSheet(context, _c),
+              ),
+              _OutlineIcon(
+                tooltip: 'Rules',
+                icon: Icons.info_outline,
+                onPressed: () => showRulesSheet(context, _c),
+              ),
+              _OutlineIcon(
+                tooltip: 'Settings',
+                icon: Icons.tune,
+                onPressed: () => showSettingsSheet(
+                  context,
+                  controller: _c,
+                  settings: _store!,
+                  autoSpin: _autoSpin,
+                  onAutoSpin: _setAutoSpin,
+                  onReset: AppSession.maybeOf(context)?.reset ?? () {},
                 ),
               ),
-              if (_c.offline && !_c.busy)
-                TextButton(
-                  onPressed: _c.retry,
-                  style: TextButton.styleFrom(
-                    foregroundColor: t.accent,
-                    minimumSize: const Size(44, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: Space.s),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: TypeScale.caption,
-                  ),
-                  child: const Text('Try again'),
-                )
-              else if (s.canTopUp && _c.connected)
-                TextButton(
-                  onPressed: _c.topUp,
-                  style: TextButton.styleFrom(
-                    foregroundColor: t.accent,
-                    minimumSize: const Size(44, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: Space.s),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: TypeScale.caption,
-                  ),
-                  child: const Text('Get 10,000 free chips'),
-                ),
             ],
           ),
         );
-        final capsule = CompositedTransformTarget(
-          link: _capsuleLink,
-          child: Row(
-            children: [
-              Expanded(
-                child: RoundCapsule(
-                  mode: _capsuleMode(),
-                  lastResult: s.history.isEmpty ? null : s.history.first,
-                  secondsLeft: _left == null
-                      ? 0
-                      : (_left!.inMilliseconds / 1000).ceil(),
-                  progress: progress,
-                  net: _recentNet ?? 0,
-                  onTap: s.history.isEmpty
-                      ? null
-                      : () => setState(() => _historyOpen = !_historyOpen),
+        // Fixed height, so the broke state never shifts the table; two lines
+        // tall once text is enlarged.
+        final status = _order(
+          0,
+          SizedBox(
+            height: math.max(
+              44.0,
+              2 * MediaQuery.textScalerOf(context).scale(13) * 1.4,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _c.offline
+                        ? _c.rateLimitedFor != null
+                              ? _rateLimitedText(_c.rateLimitedFor!)
+                              : 'You\'re offline. Your chips are safe.'
+                        : _c.waking
+                        ? 'Waking the table\u2026'
+                        : s.canTopUp
+                        ? 'Out of chips'
+                        : onTable > 0
+                        ? '${_n(onTable)} on the table · '
+                              '${_n(s.available < 0 ? 0 : s.available)} available'
+                        : 'Tap a number to place a bet',
+                    style: TypeScale.caption.copyWith(color: t.text2),
+                  ),
                 ),
-              ),
-              _FairChip(onTap: () => showFairnessSheet(context, _c)),
-            ],
+                if (_c.offline && !_c.busy)
+                  TextButton(
+                    onPressed: _c.retry,
+                    style: TextButton.styleFrom(
+                      foregroundColor: t.accent,
+                      minimumSize: const Size(44, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: Space.s),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: TypeScale.caption,
+                    ),
+                    child: const Text('Try again'),
+                  )
+                else if (s.canTopUp && _c.connected)
+                  TextButton(
+                    onPressed: _c.topUp,
+                    style: TextButton.styleFrom(
+                      foregroundColor: t.accent,
+                      minimumSize: const Size(44, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: Space.s),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: TypeScale.caption,
+                    ),
+                    child: const Text('Get 10,000 free chips'),
+                  ),
+              ],
+            ),
           ),
         );
-        final tableArea = LayoutBuilder(
-          builder: (context, _) {
-            // The table card draws 10 pt outside the
-            // grid, plus 8 pt above and below.
-            const chrome = 2 * (Space.s + 10);
-            // The grid never renders with number rows
-            // under 28 pt (TableGeometry.minCellH). A
-            // shorter area scrolls instead of scaling.
-            final floor = chrome + TableGeometry.minCellH * 14;
-            final table = Padding(
-              padding: const EdgeInsets.symmetric(vertical: Space.s),
-              child: CompositedTransformTarget(
-                link: _tableLink,
-                child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Center(
-                    child: TableLayout(
-                      controller: _c,
-                      onPressChanged: _setPressed,
+        final capsule = _order(
+          0,
+          CompositedTransformTarget(
+            link: _capsuleLink,
+            child: Row(
+              children: [
+                Expanded(
+                  child: RoundCapsule(
+                    mode: _capsuleMode(),
+                    lastResult: s.history.isEmpty ? null : s.history.first,
+                    secondsLeft: _left == null
+                        ? 0
+                        : (_left!.inMilliseconds / 1000).ceil(),
+                    progress: progress,
+                    net: _recentNet ?? 0,
+                    onTap: s.history.isEmpty
+                        ? null
+                        : () => setState(() => _historyOpen = !_historyOpen),
+                  ),
+                ),
+                _FairChip(onTap: () => showFairnessSheet(context, _c)),
+              ],
+            ),
+          ),
+        );
+        final tableArea = _order(
+          2,
+          LayoutBuilder(
+            builder: (context, _) {
+              // The table card draws 10 pt outside the
+              // grid, plus 8 pt above and below.
+              const chrome = 2 * (Space.s + 10);
+              // The grid never renders with number rows
+              // under 28 pt (TableGeometry.minCellH). A
+              // shorter area scrolls instead of scaling.
+              final floor = chrome + TableGeometry.minCellH * 14;
+              final table = Padding(
+                padding: const EdgeInsets.symmetric(vertical: Space.s),
+                child: CompositedTransformTarget(
+                  link: _tableLink,
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Center(
+                      child: TableLayout(
+                        controller: _c,
+                        onPressChanged: _setPressed,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            );
-            return Column(
-              children: [
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, box) => box.maxHeight >= floor
-                        ? table
-                        : SingleChildScrollView(
-                            child: SizedBox(height: floor, child: table),
-                          ),
+              );
+              return Column(
+                children: [
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, box) => box.maxHeight >= floor
+                          ? table
+                          : SingleChildScrollView(
+                              child: SizedBox(height: floor, child: table),
+                            ),
+                    ),
                   ),
-                ),
-                // One card at a time: the tip first,
-                // then the install hint.
-                if (_coachVisible)
-                  _CoachCard(onDismiss: _dismissCoach)
-                else if (_hintDue)
-                  _InstallHint(onDismiss: _dismissHint),
-              ],
-            );
-          },
+                  // One card at a time: the tip first,
+                  // then the install hint.
+                  if (_coachVisible)
+                    _CoachCard(onDismiss: _dismissCoach)
+                  else if (_hintDue)
+                    _InstallHint(onDismiss: _dismissHint),
+                ],
+              );
+            },
+          ),
         );
-        final controls = _ControlLayer(
-          solid: solid,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ChipSelector(controller: _c),
-              ActionBar(
-                controller: _c,
-                onSpin: _spin,
-                autoSpinIn: _left,
-                autoSpinProgress: progress,
-              ),
-            ],
+        final controls = _order(
+          3,
+          _ControlLayer(
+            solid: solid,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ChipSelector(controller: _c),
+                ActionBar(
+                  controller: _c,
+                  onSpin: _spin,
+                  autoSpinIn: _left,
+                  autoSpinProgress: progress,
+                ),
+              ],
+            ),
           ),
         );
         final histLeft = split ? pane.control!.left + Space.l : Space.l;
         final histWidth = split
             ? pane.control!.width - 2 * Space.l
             : MediaQuery.sizeOf(context).width - 2 * Space.l;
+        // The root already caps text at maxTextScale; this keeps the screen
+        // safe when it is shown without the root app.
         final stack = MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.3,
+          maxScaleFactor: maxTextScale,
           child: Stack(
             children: [
               if (split) ...[
@@ -656,12 +730,15 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                             Space.l,
                             Space.s,
                           ),
-                          child: RecentSpinsBoard(
-                            history: s.history,
-                            pocketCounts: _c.pocketCounts,
-                            latestKey: s.rounds.isEmpty
-                                ? null
-                                : s.rounds.first.nonce,
+                          child: _order(
+                            1,
+                            RecentSpinsBoard(
+                              history: s.history,
+                              pocketCounts: _c.pocketCounts,
+                              latestKey: s.rounds.isEmpty
+                                  ? null
+                                  : s.rounds.first.nonce,
+                            ),
                           ),
                         ),
                       ),
@@ -706,17 +783,20 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                     targetAnchor: Alignment.bottomLeft,
                     followerAnchor: Alignment.topLeft,
                     offset: const Offset(0, Space.xs),
-                    child: SizedBox(
-                      width: histWidth,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: t.surface,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: t.line),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(Space.m),
-                          child: ResultStrip(history: s.history),
+                    child: _order(
+                      1,
+                      SizedBox(
+                        width: histWidth,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: t.surface,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: t.line),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(Space.m),
+                            child: ResultStrip(history: s.history),
+                          ),
                         ),
                       ),
                     ),
@@ -731,7 +811,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                   targetAnchor: Alignment.topCenter,
                   followerAnchor: Alignment.bottomCenter,
                   offset: const Offset(0, -Space.xs),
-                  child: _Toast(text: _toast, shown: _toastShown),
+                  child: _order(4, _Toast(text: _toast, shown: _toastShown)),
                 ),
               ),
             ],
@@ -754,6 +834,16 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     );
   }
 }
+
+/// Groups [child] for VoiceOver and TalkBack and fixes where it comes in the
+/// reading order: header and status (0), results and board (1), the table
+/// (2), chips, actions and Spin (3), then the toast (4).
+Widget _order(double position, Widget child) => Semantics(
+  container: true,
+  explicitChildNodes: true,
+  sortKey: OrdinalSortKey(position),
+  child: child,
+);
 
 /// The floating bottom layer holding chips, actions and Spin: the only
 /// glass on screen. Flutter has no reduced-transparency API, so high
@@ -974,12 +1064,12 @@ class _Toast extends StatelessWidget {
 /// The balance as big thin digits; each digit that changes rolls vertically
 /// inside a slot exactly one line tall. Commas and unchanged digits stay put.
 class _RollingNumber extends StatelessWidget {
-  const _RollingNumber({required this.value});
+  const _RollingNumber({required this.value, this.fontSize = 56});
 
   final int value;
+  final double fontSize;
 
   static const _style = TextStyle(
-    fontSize: 56,
     fontWeight: FontWeight.w200,
     letterSpacing: -1.5,
     height: 1.1,
@@ -989,7 +1079,7 @@ class _RollingNumber extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final style = _style.copyWith(color: t.text);
+    final style = _style.copyWith(color: t.text, fontSize: fontSize);
     final chars = _n(value).split('');
     final reduced = MediaQuery.disableAnimationsOf(context);
     final d = reduced ? Duration.zero : const Duration(milliseconds: 300);

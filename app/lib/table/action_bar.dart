@@ -4,6 +4,11 @@ import 'package:roulette_engine/roulette_engine.dart';
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
 
+/// The press-feedback fade and scale: instant under Reduce Motion.
+Duration _press(BuildContext context) => MediaQuery.disableAnimationsOf(context)
+    ? Duration.zero
+    : const Duration(milliseconds: 100);
+
 /// Undo, Clear, Double, Rebet and the Spin button for the betting phase.
 class ActionBar extends StatelessWidget {
   /// Creates the bar. [onSpin] runs when Spin is tapped; the screen does the
@@ -159,36 +164,42 @@ class _TextActionState extends State<_TextAction> {
                   radius: Radii.button,
                   child: AnimatedOpacity(
                     opacity: _down ? 0.6 : 1,
-                    duration: const Duration(milliseconds: 100),
+                    duration: _press(context),
                     curve: Curves.easeOut,
                     child: Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(
-                              height: 22,
-                              child: widget.icon != null
-                                  ? Icon(widget.icon, size: 20, color: ink)
-                                  : Text(
-                                      widget.glyph!,
-                                      style: TextStyle(
-                                        fontSize: 18,
-                                        height: 1.2,
-                                        fontWeight: FontWeight.w600,
-                                        color: ink,
+                      child: MediaQuery.withClampedTextScaling(
+                        // Like the grid: bigger, but the row stays compact.
+                        maxScaleFactor: 1.3,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 22,
+                                ),
+                                child: widget.icon != null
+                                    ? Icon(widget.icon, size: 20, color: ink)
+                                    : Text(
+                                        widget.glyph!,
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          height: 1.2,
+                                          fontWeight: FontWeight.w600,
+                                          color: ink,
+                                        ),
                                       ),
-                                    ),
-                            ),
-                            Text(
-                              widget.label,
-                              style: TypeScale.caption.copyWith(
-                                fontSize: 11,
-                                color: ink,
                               ),
-                            ),
-                          ],
+                              Text(
+                                widget.label,
+                                style: TypeScale.caption.copyWith(
+                                  fontSize: 11,
+                                  color: ink,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -296,10 +307,10 @@ class _SpinButtonState extends State<_SpinButton> {
             onTap: enabled ? _tap : null,
             child: AnimatedOpacity(
               opacity: enabled || empty ? 1 : 0.5,
-              duration: const Duration(milliseconds: 100),
+              duration: _press(context),
               child: AnimatedScale(
-                scale: _down ? 0.97 : 1,
-                duration: const Duration(milliseconds: 100),
+                scale: _down && _press(context) > Duration.zero ? 0.97 : 1,
+                duration: _press(context),
                 curve: Curves.easeOut,
                 child: _FocusRing(
                   show: _focus,

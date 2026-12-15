@@ -103,6 +103,10 @@ Future<T?> showPaneSheet<T>(
     enableDrag: enableDrag,
     isDismissible: isDismissible,
     isScrollControlled: true,
+    // Reduce Motion: the sheet appears and leaves without sliding.
+    sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+        ? AnimationStyle.noAnimation
+        : null,
     // Off: the route's own safe area would shift the pane edges. The sheet
     // keeps the top inset itself.
     useSafeArea: false,

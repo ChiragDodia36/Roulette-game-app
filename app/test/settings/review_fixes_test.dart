@@ -68,6 +68,10 @@ final class _HookSettings implements SettingsStore {
   @override
   Future<void> saveAutoSpin(bool on) => inner.saveAutoSpin(on);
   @override
+  Future<double?> loadTextScale() => inner.loadTextScale();
+  @override
+  Future<void> saveTextScale(double? factor) => inner.saveTextScale(factor);
+  @override
   Future<void> clear() async {
     if (failClear) throw StateError('disk');
     await inner.clear();

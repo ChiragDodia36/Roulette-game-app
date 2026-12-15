@@ -22,6 +22,7 @@ class AppSession extends InheritedWidget {
     super.key,
     required this.settings,
     required this.reset,
+    required this.textScale,
     required super.child,
   });
 
@@ -31,13 +32,34 @@ class AppSession extends InheritedWidget {
   /// Shows the 18+ gate again.
   final VoidCallback reset;
 
+  /// The player's text size factor (1.0 to 1.6) on top of the system's.
+  /// Setting it rescales the whole app at once.
+  final ValueNotifier<double> textScale;
+
   /// The nearest scope, or null when the table runs without the root app.
   static AppSession? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AppSession>();
 
   @override
   bool updateShouldNotify(AppSession old) =>
-      settings != old.settings || reset != old.reset;
+      settings != old.settings ||
+      reset != old.reset ||
+      textScale != old.textScale;
+}
+
+/// The text size factors the Settings slider offers.
+const List<double> textScaleSteps = [1.0, 1.15, 1.3, 1.45, 1.6];
+
+/// The most text can grow, system size and the in-app factor together.
+const double maxTextScale = 2.0;
+
+/// [base] (the system's scaler) times the player's [factor], capped at
+/// [maxTextScale]. A factor of 1 leaves the system scaler as it is.
+TextScaler scaledTextScaler(TextScaler base, double factor) {
+  final scaler = factor == 1
+      ? base
+      : TextScaler.linear(base.scale(100) / 100 * factor);
+  return scaler.clamp(maxScaleFactor: maxTextScale);
 }
 
 /// The widest the game gets, in logical pixels. Wider windows (iPad, desktop)
@@ -188,6 +210,7 @@ class _RouletteAppState extends State<RouletteApp> {
       widget.settings ?? PrefsSettingsStore(prefs: widget.prefs);
   late final ReservedRegions _regions =
       widget.regions ?? ReservedRegions.platform();
+  final ValueNotifier<double> _textScale = ValueNotifier(1);
   _Stage _stage = _Stage.loading;
 
   /// True once the controller was started for this pass through the gate. No
@@ -198,7 +221,23 @@ class _RouletteAppState extends State<RouletteApp> {
   void initState() {
     super.initState();
     unawaited(_regions.listen());
+    _loadTextScale();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _textScale.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadTextScale() async {
+    try {
+      final v = await _settings.loadTextScale();
+      if (mounted && v != null) _textScale.value = v.clamp(1.0, 1.6);
+    } on Object {
+      // Unreadable: follow the system size.
+    }
   }
 
   Future<bool> _readSeen() async {
@@ -253,6 +292,7 @@ class _RouletteAppState extends State<RouletteApp> {
 
   void _reset() {
     _started = false;
+    _textScale.value = 1;
     if (mounted) setState(() => _stage = _Stage.intro);
   }
 
@@ -282,14 +322,39 @@ class _RouletteAppState extends State<RouletteApp> {
     return AppSession(
       settings: _settings,
       reset: _reset,
+      textScale: _textScale,
       child: MaterialApp(
         title: 'Tableside Roulette',
         theme: _theme,
         debugShowCheckedModeBanner: false,
-        builder: (context, child) => _Column(regions: _regions, child: child!),
-        home: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 250),
-          child: screen,
+        // The text size is applied here, once, for every screen and sheet.
+        builder: (context, child) => ValueListenableBuilder<double>(
+          valueListenable: _textScale,
+          builder: (context, factor, _) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              // iOS reports Reduce Motion apart from Android's "remove
+              // animations"; every animation here reads disableAnimations.
+              disableAnimations:
+                  MediaQuery.disableAnimationsOf(context) ||
+                  View.of(
+                    context,
+                  ).platformDispatcher.accessibilityFeatures.reduceMotion,
+              textScaler: scaledTextScaler(
+                MediaQuery.textScalerOf(context),
+                factor,
+              ),
+            ),
+            child: _Column(regions: _regions, child: child!),
+          ),
+        ),
+        home: Builder(
+          // Reduce Motion: the gate and table swap instantly.
+          builder: (context) => AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 250),
+            child: screen,
+          ),
         ),
       ),
     );

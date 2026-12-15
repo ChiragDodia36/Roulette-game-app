@@ -160,7 +160,11 @@ class _WheelSheetState extends State<_WheelSheet>
   void _onFrame() {
     // Wall clock, not frame count: a backgrounded app jumps ahead (R1/R17).
     final plan = widget.plan;
-    final t = (_clock.elapsedMicroseconds / plan.total.inMicroseconds).clamp(
+    // Reduce Motion lands within 800 ms, so the result is up inside a second.
+    final total = widget.reduced && plan.total > _reducedTotal
+        ? _reducedTotal
+        : plan.total;
+    final t = (_clock.elapsedMicroseconds / total.inMicroseconds).clamp(
       0.0,
       1.0,
     );
@@ -568,6 +572,9 @@ class _Failed extends StatelessWidget {
     );
   }
 }
+
+/// How long the wheel runs under Reduce Motion.
+const _reducedTotal = Duration(milliseconds: 800);
 
 /// Timeline of the result reveal, in milliseconds. The lead covers the
 /// switcher's fade-in so nothing animates unseen.

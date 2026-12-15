@@ -136,6 +136,11 @@ final class RouletteTokens extends ThemeExtension<RouletteTokens> {
   /// Raised fill inside a card: outside bets, rows (alias of [feltDeep]).
   Color get cardRaised => feltDeep;
 
+  /// The same palette for Increase Contrast: secondary text as bright as
+  /// primary text and brighter hairlines.
+  RouletteTokens get highContrast =>
+      copyWith(text2: text, line: const Color(0xFFBDBDC2));
+
   /// Colour of the pocket for [number] (green for 0, otherwise red or black).
   Color pocketColor(int number) => switch (EuropeanWheel.colorOf(number)) {
     PocketColor.red => pocketRed,
@@ -250,7 +255,11 @@ final class RouletteTokens extends ThemeExtension<RouletteTokens> {
 /// Reads the [RouletteTokens] extension from the nearest [Theme].
 extension RouletteTokensX on BuildContext {
   /// The colour tokens of the current theme.
-  RouletteTokens get tokens => Theme.of(this).extension<RouletteTokens>()!;
+  RouletteTokens get tokens {
+    final t = Theme.of(this).extension<RouletteTokens>()!;
+    // Increase Contrast: brighter secondary text and hairlines.
+    return MediaQuery.maybeHighContrastOf(this) == true ? t.highContrast : t;
+  }
 }
 
 /// Spacing on a 4 pt grid.
