@@ -199,14 +199,16 @@ class _Word extends StatelessWidget {
     return Semantics(
       label: 'Word $number, $word',
       excludeSemantics: true,
-      child: SizedBox(
-        height: 44,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
         child: Row(
           children: [
             SizedBox(
-              width: 28,
+              // Wide enough for "12" at the current text size.
+              width: MediaQuery.textScalerOf(context).scale(28).clamp(28, 56),
               child: Text(
                 '$number',
+                softWrap: false,
                 style: TypeScale.caption.copyWith(color: t.text2),
               ),
             ),
