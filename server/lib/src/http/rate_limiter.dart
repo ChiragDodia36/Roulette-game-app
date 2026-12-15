@@ -73,8 +73,8 @@ final class RateLimits {
         now: now,
       ),
       deviceCreate = TokenBucketLimiter(
-        capacity: 5,
-        refillEvery: const Duration(minutes: 12),
+        capacity: 30,
+        refillEvery: const Duration(minutes: 2),
         now: now,
       );
 
@@ -87,6 +87,8 @@ final class RateLimits {
   /// Requests per IP: 300 per minute.
   final TokenBucketLimiter ip;
 
-  /// Device creations per IP: 5 per hour.
+  /// Device creations per IP: burst 30, then 1 per 2 minutes. Mobile
+  /// carriers and offices share one IP across many players, so 5 an hour
+  /// would lock real people out on a busy day.
   final TokenBucketLimiter deviceCreate;
 }
