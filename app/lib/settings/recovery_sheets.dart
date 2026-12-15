@@ -40,16 +40,29 @@ class PullDownToClose extends StatefulWidget {
 class _PullDownToCloseState extends State<PullDownToClose> {
   double _pulled = 0;
 
+  /// Closes if the finger lifted after one pull of at least [distance].
+  void _release() {
+    final close = _pulled >= PullDownToClose.distance;
+    _pulled = 0;
+    if (close) Navigator.of(context).maybePop();
+  }
+
   bool _onScroll(ScrollNotification n) {
     if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
-    if (n is OverscrollNotification && n.overscroll < 0) {
-      _pulled += -n.overscroll; // clamping physics (web, Android)
-    } else if (n is ScrollUpdateNotification && n.metrics.pixels < 0) {
-      _pulled = -n.metrics.pixels; // bouncing physics (iOS)
+    if (n is OverscrollNotification) {
+      // Clamping physics (web, Android): only the finger counts, not a fling.
+      if (n.overscroll < 0 && n.dragDetails != null) _pulled += -n.overscroll;
+    } else if (n is ScrollUpdateNotification) {
+      if (n.dragDetails == null) {
+        // The finger is up. On iOS the list now snaps back from above the
+        // top, so decide here, before the pull distance shrinks to zero.
+        _release();
+      } else {
+        // Back inside the range ends that pull; the next one starts afresh.
+        _pulled = n.metrics.pixels < 0 ? -n.metrics.pixels : 0;
+      }
     } else if (n is ScrollEndNotification) {
-      final close = _pulled >= PullDownToClose.distance;
-      _pulled = 0;
-      if (close) Navigator.of(context).maybePop();
+      _release();
     }
     return false;
   }
