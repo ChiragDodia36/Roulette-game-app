@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../app.dart';
 import '../fairness/fairness_sheet.dart';
@@ -11,6 +13,21 @@ import '../theme/tokens.dart';
 import '../version.dart';
 import 'recovery_sheets.dart';
 import 'settings_store.dart';
+
+const _siteBase = 'https://tableside-roulette.vercel.app';
+
+/// Opens a web page: the same-origin path in this tab on the web, the in-app
+/// browser on iOS. Tests replace it. Returns false when it couldn't open.
+@visibleForTesting
+Future<bool> Function(Uri url) openPage = (url) async {
+  try {
+    return kIsWeb
+        ? await launchUrl(Uri(path: url.path), webOnlyWindowName: '_self')
+        : await launchUrl(url, mode: LaunchMode.inAppBrowserView);
+  } on Object {
+    return false;
+  }
+};
 
 /// Opens the Settings sheet. [autoSpin] is the current auto-spin value and
 /// [onAutoSpin] runs when the player flips it. [onReset] runs after "Delete my
@@ -161,6 +178,16 @@ class _SettingsBodyState extends State<_SettingsBody> {
     widget.onReset();
   }
 
+  Future<void> _openLink(BuildContext context, String path) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await openPage(Uri.parse('$_siteBase$path'));
+    if (!ok) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Couldn\'t open the page')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -245,6 +272,16 @@ class _SettingsBodyState extends State<_SettingsBody> {
                     applicationVersion: appVersion,
                   ),
                 ),
+                for (final (title, path) in const [
+                  ('Privacy', '/privacy'),
+                  ('Terms', '/terms'),
+                  ('FAQ', '/faq'),
+                ])
+                  _Row(
+                    title: title,
+                    link: true,
+                    onTap: () => _openLink(context, path),
+                  ),
               ],
             ),
             Padding(
@@ -378,6 +415,7 @@ class _Row extends StatelessWidget {
     this.value,
     this.trailing,
     this.chevron = false,
+    this.link = false,
     this.onTap,
   });
 
@@ -386,6 +424,9 @@ class _Row extends StatelessWidget {
   final String? value;
   final Widget? trailing;
   final bool chevron;
+
+  /// A web page: read as a link, with an external-link icon.
+  final bool link;
   final VoidCallback? onTap;
 
   @override
@@ -395,7 +436,9 @@ class _Row extends StatelessWidget {
     final stacked =
         value != null && MediaQuery.textScalerOf(context).scale(1) > 1.3;
     return Semantics(
-      button: onTap != null,
+      button: onTap != null && !link,
+      link: link,
+      hint: link ? 'Opens in your browser' : null,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
@@ -445,6 +488,11 @@ class _Row extends StatelessWidget {
                     ),
                   ),
                 ?trailing,
+                if (link)
+                  Padding(
+                    padding: const EdgeInsets.only(left: Space.xs),
+                    child: Icon(Icons.open_in_new, size: 18, color: t.text2),
+                  ),
                 if (chevron)
                   Padding(
                     padding: const EdgeInsets.only(left: Space.xs),

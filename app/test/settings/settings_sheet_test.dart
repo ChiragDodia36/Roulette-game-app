@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roulette_app/net/account_store.dart';
 import 'package:roulette_app/net/api_client.dart';
+import 'package:roulette_app/settings/settings_sheet.dart';
 import 'package:roulette_app/settings/settings_store.dart';
 import 'package:roulette_app/state/game_controller.dart';
 import 'package:roulette_app/state/game_store.dart';
@@ -124,6 +125,71 @@ final _spinCountdown = find.textContaining(RegExp(r'Spin · \d+s'));
 
 void main() {
   setUp(_freshPrefs);
+
+  group('web links', () {
+    Future<List<Uri>> open(WidgetTester tester, {bool ok = true}) async {
+      _size(tester);
+      final opened = <Uri>[];
+      final before = openPage;
+      openPage = (u) async {
+        opened.add(u);
+        return ok;
+      };
+      addTearDown(() => openPage = before);
+      final c = await _local(tester);
+      await tester.pumpWidget(_app(c));
+      await _settle(tester);
+      await _openSettings(tester);
+      return opened;
+    }
+
+    testWidgets('Privacy, Terms and FAQ rows open their pages', (tester) async {
+      final opened = await open(tester);
+      for (final (title, path) in [
+        ('Privacy', '/privacy'),
+        ('Terms', '/terms'),
+        ('FAQ', '/faq'),
+      ]) {
+        await _scrollTo(tester, find.text(title));
+        expect(tester.getSize(find.text(title)).height, greaterThan(0));
+        final row = find.ancestor(
+          of: find.text(title),
+          matching: find.byType(InkWell),
+        );
+        expect(tester.getSize(row.first).height, greaterThanOrEqualTo(44));
+        await tester.tap(find.text(title));
+        await tester.pump();
+        expect(
+          opened.last,
+          Uri.parse('https://tableside-roulette.vercel.app$path'),
+        );
+      }
+      expect(opened, hasLength(3));
+      expect(find.text("Couldn't open the page"), findsNothing);
+    });
+
+    testWidgets('the rows read as links', (tester) async {
+      await open(tester);
+      await _scrollTo(tester, find.text('Privacy'));
+      final handle = tester.ensureSemantics();
+      final node = tester.getSemantics(find.text('Privacy'));
+      expect(node.flagsCollection.isLink, isTrue);
+      expect(node.hint, 'Opens in your browser');
+      handle.dispose();
+    });
+
+    testWidgets('a page that cannot open says so', (tester) async {
+      await open(tester, ok: false);
+      await _scrollTo(tester, find.text('FAQ'));
+      await tester.ensureVisible(find.text('FAQ'));
+      await tester.pump();
+      await tester.tap(find.text('FAQ'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text("Couldn't open the page"), findsWidgets);
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
 
   group('auto-spin setting', () {
     testWidgets('on: the countdown starts after the first bet', (tester) async {
