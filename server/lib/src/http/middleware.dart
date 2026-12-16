@@ -119,7 +119,8 @@ bool _secretEquals(String a, String b) {
 }
 
 /// The caller's IP key. When [originSecret] is set and the request carries
-/// the same `x-origin-secret` (the web proxy), a valid `x-real-ip` wins.
+/// the same `x-origin-secret` (the web proxy), the visitor address Vercel
+/// forwards wins.
 /// Otherwise it is resolved by [source]; falls back to the socket address
 /// when the chosen header or chain position is missing.
 String clientIp(
@@ -131,11 +132,20 @@ String clientIp(
   if (originSecret != null &&
       sent != null &&
       _secretEquals(sent, originSecret)) {
-    final real = request.headers['x-real-ip']?.trim();
-    if (real != null &&
-        real.length <= 45 &&
-        InternetAddress.tryParse(real) != null) {
-      return real;
+    // Vercel sends the visitor in all three; a proxy in front of this
+    // server may drop x-real-ip, so try each. Vercel overwrites
+    // x-forwarded-for, so its first entry is the visitor.
+    for (final h in const [
+      'x-real-ip',
+      'x-vercel-forwarded-for',
+      'x-forwarded-for',
+    ]) {
+      final first = request.headers[h]?.split(',').first.trim();
+      if (first != null &&
+          first.length <= 45 &&
+          InternetAddress.tryParse(first) != null) {
+        return first;
+      }
     }
   }
   String? pick;

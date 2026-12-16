@@ -124,9 +124,28 @@ void main() {
     });
 
     test('an invalid x-real-ip falls back', () {
-      for (final bad in ['', 'not-an-ip', '1.2.3', '1.2.3.4, 5.6.7.8']) {
+      for (final bad in ['', 'not-an-ip', '1.2.3']) {
         expect(ip({...viaProxy, 'x-real-ip': bad}), '9.9.9.9', reason: bad);
       }
+    });
+
+    test('without x-real-ip, the other Vercel headers name the visitor', () {
+      final noReal = {...viaProxy}..remove('x-real-ip');
+      expect(ip({...noReal, 'x-vercel-forwarded-for': '6.6.6.6'}), '6.6.6.6');
+      // A proxy in front appends its own hop; the visitor stays first.
+      expect(
+        ip({...noReal, 'x-forwarded-for': '7.7.7.7, 76.76.21.1'}),
+        '7.7.7.7',
+      );
+      // Never trusted without the secret.
+      expect(
+        ip({
+          ...noReal,
+          'x-origin-secret': 'nope',
+          'x-forwarded-for': '7.7.7.7',
+        }),
+        '9.9.9.9',
+      );
     });
 
     test('visitors sharing a cf-connecting-ip get separate buckets', () async {

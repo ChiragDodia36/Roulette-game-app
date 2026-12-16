@@ -10,6 +10,7 @@ import 'state/game_store.dart';
 import 'table/table_screen.dart';
 
 /// Server origin, set with `--dart-define=API_URL=...`. Empty plays on device.
+/// A path such as `/api` is resolved against the page (the web proxy).
 const _apiUrl = String.fromEnvironment('API_URL');
 
 Future<void> main() async {
@@ -21,7 +22,7 @@ Future<void> main() async {
   final controller = _apiUrl.isEmpty
       ? GameController(PrefsGameStore())
       : ServerGameController(
-          api: TablesideApi(Uri.parse(_apiUrl)),
+          api: TablesideApi(Uri.base.resolve(_apiUrl)),
           accounts: PrefsAccountStore(),
         );
   runApp(
