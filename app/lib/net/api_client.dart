@@ -41,6 +41,14 @@ final class NetworkException implements Exception {
   String toString() => 'NetworkException(${cause.runtimeType})';
 }
 
+/// [base] plus [path], keeping any path on [base] (`/api` + `/v1/x`).
+Uri joinUrl(Uri base, String path) {
+  final prefix = base.path.endsWith('/')
+      ? base.path.substring(0, base.path.length - 1)
+      : base.path;
+  return base.replace(path: '$prefix$path');
+}
+
 /// Thin JSON client for the Tableside server. Never logs tokens, recovery
 /// phrases or seeds.
 final class TablesideApi {
@@ -140,7 +148,7 @@ final class TablesideApi {
     String path, {
     Map<String, Object?>? body,
   }) async {
-    final req = http.Request(method, _base.resolve(path))
+    final req = http.Request(method, joinUrl(_base, path))
       ..headers['accept'] = 'application/json';
     final t = token;
     if (t != null) req.headers['authorization'] = 'Bearer $t';

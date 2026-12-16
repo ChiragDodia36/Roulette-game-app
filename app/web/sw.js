@@ -1,6 +1,6 @@
 // Offline launch: network-first for same-origin GET requests, with a copy kept
 // for when the network is gone. Cross-origin requests (the API) are never touched.
-const CACHE = 'tableside-v4';
+const CACHE = 'tableside-v5';
 
 // What a launch needs, cached on install so the very first visit works offline.
 // CanvasKit comes in two variants (Chromium and the rest). Precache only the one
@@ -54,6 +54,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // API calls go through /api to the server: never cache or replay them.
+  if (url.pathname.startsWith('/api/')) return;
 
   event.respondWith(
     fetch(req)

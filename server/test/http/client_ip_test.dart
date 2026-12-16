@@ -100,6 +100,85 @@ void main() {
     });
   });
 
+  group('ORIGIN_SECRET (web proxy)', () {
+    const secret = 'a-very-long-origin-secret-0123456789';
+    const src = ClientIpSource.header('cf-connecting-ip');
+    String ip(Map<String, String> h, {String? s = secret}) =>
+        clientIp(req(h), src, originSecret: s);
+    const viaProxy = {
+      'x-origin-secret': secret,
+      'x-real-ip': '5.6.7.8',
+      'cf-connecting-ip': '9.9.9.9',
+    };
+
+    test('a matching secret uses x-real-ip', () {
+      expect(ip(viaProxy), '5.6.7.8');
+      expect(ip({...viaProxy, 'x-real-ip': '2001:db8::1'}), '2001:db8::1');
+    });
+
+    test('wrong, missing or unconfigured secret ignores x-real-ip', () {
+      expect(ip({...viaProxy, 'x-origin-secret': 'nope'}), '9.9.9.9');
+      expect(ip({...viaProxy, 'x-origin-secret': '${secret}x'}), '9.9.9.9');
+      expect(ip({...viaProxy}..remove('x-origin-secret')), '9.9.9.9');
+      expect(ip(viaProxy, s: null), '9.9.9.9');
+    });
+
+    test('an invalid x-real-ip falls back', () {
+      for (final bad in ['', 'not-an-ip', '1.2.3']) {
+        expect(ip({...viaProxy, 'x-real-ip': bad}), '9.9.9.9', reason: bad);
+      }
+    });
+
+    test('without x-real-ip, the other Vercel headers name the visitor', () {
+      final noReal = {...viaProxy}..remove('x-real-ip');
+      expect(ip({...noReal, 'x-vercel-forwarded-for': '6.6.6.6'}), '6.6.6.6');
+      // A proxy in front appends its own hop; the visitor stays first.
+      expect(
+        ip({...noReal, 'x-forwarded-for': '7.7.7.7, 76.76.21.1'}),
+        '7.7.7.7',
+      );
+      // Never trusted without the secret.
+      expect(
+        ip({
+          ...noReal,
+          'x-origin-secret': 'nope',
+          'x-forwarded-for': '7.7.7.7',
+        }),
+        '9.9.9.9',
+      );
+    });
+
+    test('visitors sharing a cf-connecting-ip get separate buckets', () async {
+      final handler = buildHandler(
+        FakeGameApi(),
+        const Config(clientIpSource: src, originSecret: secret),
+        log: Log(sink: (_) {}),
+      );
+      Future<int> create(String real) async => (await handler(
+        Request(
+          'POST',
+          Uri.parse('http://x/v1/devices'),
+          headers: {...viaProxy, 'x-real-ip': real},
+          context: {'shelf.io.connection_info': _Conn('10.0.0.1')},
+        ),
+      )).statusCode;
+      for (var i = 0; i < 30; i++) {
+        expect(await create('5.6.7.8'), 201);
+      }
+      expect(await create('5.6.7.8'), 429);
+      expect(await create('5.6.7.9'), 201);
+    });
+
+    test('config rejects a short secret', () {
+      expect(
+        () => Config.fromEnv({'ORIGIN_SECRET': 'short'}),
+        throwsFormatException,
+      );
+      expect(Config.fromEnv({'ORIGIN_SECRET': secret}).originSecret, secret);
+      expect(Config.fromEnv({}).originSecret, isNull);
+    });
+  });
+
   group('GET /_diag/ip', () {
     Future<Response> diag(Config c, {String method = 'GET'}) async =>
         buildHandler(FakeGameApi(), c, log: Log(sink: (_) {}))(

@@ -50,7 +50,7 @@ jobs:
           (cd app && flutter test)
       - name: Build web
         working-directory: app
-        run: flutter build web --release --no-web-resources-cdn --dart-define=API_URL=https://tableside-server.onrender.com
+        run: flutter build web --release --no-web-resources-cdn --dart-define=API_URL=/api
       - name: Deploy to Vercel
         if: env.VERCEL_TOKEN != ''
         working-directory: app/build/web

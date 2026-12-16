@@ -43,6 +43,7 @@ final class Config {
     this.version = '0.1.0',
     this.clientIpSource = ClientIpSource.socket,
     this.diagIp = false,
+    this.originSecret,
   });
 
   /// Reads `PORT`, `DATABASE_URL`, `SEED_KEY`, `ALLOWED_ORIGINS` (comma
@@ -62,6 +63,12 @@ final class Config {
       throw const FormatException('ALLOWED_ORIGINS must not contain wildcards');
     }
     String? nonEmpty(String? v) => v == null || v.isEmpty ? null : v;
+    final secret = nonEmpty(env['ORIGIN_SECRET']);
+    if (secret != null && secret.length < 32) {
+      throw const FormatException(
+        'ORIGIN_SECRET must be at least 32 characters',
+      );
+    }
     return Config(
       port: port,
       databaseUrl: nonEmpty(env['DATABASE_URL']),
@@ -73,6 +80,7 @@ final class Config {
         nonEmpty(env['CLIENT_IP_SOURCE']) ?? 'socket',
       ),
       diagIp: env['DIAG_IP'] == '1',
+      originSecret: secret,
     );
   }
 
@@ -99,4 +107,8 @@ final class Config {
 
   /// Enables `GET /_diag/ip` (`DIAG_IP=1`). Off by default.
   final bool diagIp;
+
+  /// Shared secret (`ORIGIN_SECRET`, 32+ chars) the Vercel proxy sends as
+  /// `x-origin-secret`; only then is `x-real-ip` trusted. Never logged.
+  final String? originSecret;
 }
