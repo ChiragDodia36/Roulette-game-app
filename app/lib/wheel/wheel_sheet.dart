@@ -13,6 +13,7 @@ import '../table/table_layout.dart';
 import '../theme/tokens.dart';
 import 'spin_plan.dart';
 import 'wheel_painter.dart';
+import '../theme/arrow_text.dart';
 
 const double _sheetRadius = 28;
 
@@ -859,8 +860,9 @@ class _ResultState extends State<_Result> with SingleTickerProviderStateMixin {
                     ),
                   ),
                   const SizedBox(width: Space.m),
-                  Text(
-                    '${_n(o.bet.amount)} → ${_n(o.returned)}',
+                  ArrowText(
+                    _n(o.bet.amount),
+                    _n(o.returned),
                     style: TextStyle(
                       color: o.won ? tokens.win : tokens.text2,
                       fontSize: 15,

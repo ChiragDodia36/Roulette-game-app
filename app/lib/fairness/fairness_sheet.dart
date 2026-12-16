@@ -5,6 +5,7 @@ import '../layout/pane_scope.dart';
 import '../state/game_controller.dart';
 import '../theme/tokens.dart';
 import 'verify_screen.dart';
+import '../theme/arrow_text.dart';
 
 /// Opens the Fairness bottom sheet for [controller].
 Future<void> showFairnessSheet(
@@ -474,8 +475,9 @@ class _RoundRow extends StatelessWidget {
                   style: TypeScale.body.copyWith(color: t.text),
                 ),
               ),
-              Text(
-                '${_n(record.staked)} → ${_n(record.returned)}',
+              ArrowText(
+                _n(record.staked),
+                _n(record.returned),
                 style: TypeScale.caption.copyWith(color: t.text2),
               ),
               if (checked) ...[
